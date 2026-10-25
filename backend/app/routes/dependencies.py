@@ -1,12 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from networkx import DiGraph, NetworkXNoCycle, find_cycle
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.auth import get_current_user, get_user_workflow
 from app.db.session import get_db
 from app.models.task import Task
 from app.models.task_dependency import TaskDependency
+from app.models.user import User
 from app.schemas.dependency import DependencyCreate
 
 router = APIRouter(
@@ -17,13 +19,15 @@ router = APIRouter(
 
 def build_workflow_graph(db: Session, workflow_id: int) -> DiGraph:
     """Build the dependency graph for tasks in a workflow."""
-
     tasks = db.scalars(
         select(Task.id).where(Task.workflow_id == workflow_id)
     ).all()
 
     graph = DiGraph()
     graph.add_nodes_from(tasks)
+
+    if not tasks:
+        return graph
 
     dependencies = db.execute(
         select(
@@ -46,17 +50,20 @@ def create_dependency(
     task_id: int,
     dependency_data: DependencyCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
+    workflow = get_user_workflow(db, workflow_id, current_user)
+
     task = db.get(Task, task_id)
     prerequisite = db.get(Task, dependency_data.depends_on_task_id)
 
-    if task is None or task.workflow_id != workflow_id:
+    if task is None or task.workflow_id != workflow.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Task not found in this workflow.",
         )
 
-    if prerequisite is None or prerequisite.workflow_id != workflow_id:
+    if prerequisite is None or prerequisite.workflow_id != workflow.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Dependency task not found in this workflow.",
@@ -70,7 +77,7 @@ def create_dependency(
             detail="A task cannot depend on itself.",
         )
 
-    graph = build_workflow_graph(db, workflow_id)
+    graph = build_workflow_graph(db, workflow.id)
 
     if graph.has_edge(prerequisite_id, task_id):
         raise HTTPException(
@@ -106,6 +113,12 @@ def create_dependency(
             "depends_on_task_id": prerequisite_id,
         }
 
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This dependency already exists.",
+        ) from exc
     except SQLAlchemyError as exc:
         db.rollback()
         raise HTTPException(
@@ -119,10 +132,13 @@ def list_dependencies(
     workflow_id: int,
     task_id: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
+    workflow = get_user_workflow(db, workflow_id, current_user)
+
     task = db.get(Task, task_id)
 
-    if task is None or task.workflow_id != workflow_id:
+    if task is None or task.workflow_id != workflow.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Task not found in this workflow.",

@@ -90,11 +90,12 @@ def test_update_status_nonexistent_task(client, sample_workflow):
     assert response.json()["detail"] == "Task not found."
 
 
-def test_update_status_wrong_workflow_id(client, sample_task, db_session):
+def test_update_status_wrong_workflow_id(client, sample_task, sample_user, db_session):
     """6. Reject updating a task through the wrong workflow ID."""
     other_workflow = Workflow(
         title="Other Workflow",
         status="draft",
+        user_id=sample_user.id,
     )
     db_session.add(other_workflow)
     db_session.commit()
@@ -291,9 +292,13 @@ def test_get_task_details_success(client, sample_workflow, sample_task):
     assert data["priority"] == sample_task.priority
 
 
-def test_get_task_details_wrong_workflow(client, sample_task, db_session):
+def test_get_task_details_wrong_workflow(client, sample_task, sample_user, db_session):
     """Return 404 when getting task details through wrong workflow ID."""
-    other_workflow = Workflow(title="Other Workflow", status="draft")
+    other_workflow = Workflow(
+        title="Other Workflow",
+        status="draft",
+        user_id=sample_user.id,
+    )
     db_session.add(other_workflow)
     db_session.commit()
     db_session.refresh(other_workflow)

@@ -1,3 +1,4 @@
+import math
 from collections import defaultdict
 
 import networkx as nx
@@ -35,7 +36,12 @@ def calculate_schedule(tasks: list[dict]) -> dict:
     for task in tasks:
         duration = task.get("estimated_hours")
 
-        if duration is None or duration < 0:
+        if (
+            duration is None
+            or not isinstance(duration, (int, float))
+            or not math.isfinite(duration)
+            or duration < 0
+        ):
             raise ValueError(
                 f"Task {task['id']} must have a non-negative duration."
             )
