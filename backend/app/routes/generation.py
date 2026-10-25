@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.core.auth import get_current_user
+from app.models.user import User
 from app.schemas.generation import (
     ScheduledTaskItem,
     WorkflowGenerateRequest,
@@ -29,6 +31,7 @@ router = APIRouter(
 def generate_workflow(
     request: WorkflowGenerateRequest,
     ai_generator: WorkflowAIGenerator = Depends(get_ai_generator),
+    current_user: User = Depends(get_current_user),
 ) -> WorkflowGenerationResponse:
     # 1. Generate structured proposal via AI service
     try:

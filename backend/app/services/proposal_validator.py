@@ -1,3 +1,5 @@
+import math
+
 import networkx as nx
 
 from app.schemas.generation import WorkflowProposal
@@ -22,6 +24,9 @@ def validate_proposal(proposal: WorkflowProposal) -> WorkflowProposal:
     7. Validates that all durations are positive numbers.
     8. Validates that task titles are non-empty.
     """
+    if not proposal.title or not proposal.title.strip():
+        raise ProposalValidationError("Workflow title cannot be empty.")
+
     if not proposal.tasks:
         raise ProposalValidationError("Proposal must contain at least one task.")
 
@@ -54,9 +59,15 @@ def validate_proposal(proposal: WorkflowProposal) -> WorkflowProposal:
 
     for task in proposal.tasks:
         # Validate task duration
-        if task.estimated_hours is None or task.estimated_hours <= 0:
+        if (
+            task.estimated_hours is None
+            or not isinstance(task.estimated_hours, (int, float))
+            or not math.isfinite(task.estimated_hours)
+            or task.estimated_hours <= 0
+            or task.estimated_hours > 10000
+        ):
             raise ProposalValidationError(
-                f"Task '{task.ref}' must have a positive estimated duration."
+                f"Task '{task.ref}' must have a positive estimated duration (up to 10000 hours)."
             )
 
         # Validate task title
@@ -82,8 +93,12 @@ def validate_proposal(proposal: WorkflowProposal) -> WorkflowProposal:
                     f"Task '{task.ref}' cannot depend on itself."
                 )
 
-            if clean_dep not in normalized_deps:
-                normalized_deps.append(clean_dep)
+            if clean_dep in normalized_deps:
+                raise ProposalValidationError(
+                    f"Task '{task.ref}' contains duplicate dependency on '{clean_dep}'."
+                )
+
+            normalized_deps.append(clean_dep)
 
             # Prerequisite executes before this task
             graph.add_edge(clean_dep, task.ref)

@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from sqlalchemy import engine_from_config, pool
 
 from app.db.base import Base
-from app.models import Workflow, Task, TaskDependency
+from app.models import User, Workflow, Task, TaskDependency
 
 config = context.config
 

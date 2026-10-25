@@ -72,6 +72,7 @@ class GeneratedTaskProposal(BaseModel):
     )
     estimated_hours: float = Field(
         gt=0,
+        le=10000,
         description="Estimated duration in hours (must be positive).",
         examples=[2.0],
     )

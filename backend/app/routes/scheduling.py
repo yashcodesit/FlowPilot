@@ -1,10 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.auth import get_current_user
 from app.db.session import get_db
 from app.models.task import Task
 from app.models.task_dependency import TaskDependency
+from app.models.user import User
 from app.models.workflow import Workflow
 from app.services.scheduler import calculate_schedule
 
@@ -14,22 +16,27 @@ router = APIRouter(
 )
 
 
-@router.post("/{workflow_id}/schedule")
+@router.post(
+    "/{workflow_id}/schedule",
+    summary="Schedule workflow",
+    description="Calculate an earliest-start schedule for a workflow owned by the authenticated user.",
+)
 def schedule_workflow(
     workflow_id: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     workflow = db.get(Workflow, workflow_id)
 
-    if workflow is None:
+    if workflow is None or workflow.user_id != current_user.id:
         raise HTTPException(
-            status_code=404,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail="Workflow not found.",
         )
 
     tasks = db.scalars(
         select(Task)
-        .where(Task.workflow_id == workflow_id)
+        .where(Task.workflow_id == workflow.id)
         .order_by(Task.id)
     ).all()
 
@@ -67,7 +74,7 @@ def schedule_workflow(
         result = calculate_schedule(scheduler_input)
     except ValueError as exc:
         raise HTTPException(
-            status_code=422,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
         ) from exc
 

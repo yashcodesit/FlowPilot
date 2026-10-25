@@ -3,9 +3,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.auth import get_current_user, get_user_workflow
 from app.db.session import get_db
 from app.models.task import Task
-from app.models.workflow import Workflow
+from app.models.user import User
 from app.schemas.task import (
     TaskCreate,
     TaskResponse,
@@ -24,23 +25,18 @@ router = APIRouter(
     response_model=TaskResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create task",
-    description="Create a new task within a workflow.",
+    description="Create a new task within a workflow owned by the authenticated user.",
 )
 def create_task(
     workflow_id: int,
     task_data: TaskCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    workflow = db.get(Workflow, workflow_id)
-
-    if workflow is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Workflow not found.",
-        )
+    workflow = get_user_workflow(db, workflow_id, current_user)
 
     task = Task(
-        workflow_id=workflow_id,
+        workflow_id=workflow.id,
         title=task_data.title,
         description=task_data.description,
         priority=task_data.priority,
@@ -64,23 +60,18 @@ def create_task(
     "",
     response_model=list[TaskResponse],
     summary="List tasks",
-    description="List all tasks belonging to a workflow.",
+    description="List all tasks belonging to a workflow owned by the authenticated user.",
 )
 def list_tasks(
     workflow_id: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    workflow = db.get(Workflow, workflow_id)
-
-    if workflow is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Workflow not found.",
-        )
+    workflow = get_user_workflow(db, workflow_id, current_user)
 
     statement = (
         select(Task)
-        .where(Task.workflow_id == workflow_id)
+        .where(Task.workflow_id == workflow.id)
         .order_by(Task.created_at.asc())
     )
 
@@ -91,24 +82,19 @@ def list_tasks(
     "/{task_id}",
     response_model=TaskResponse,
     summary="Get task details",
-    description="Retrieve details of a specific task within a workflow.",
+    description="Retrieve details of a specific task within a workflow owned by the authenticated user.",
 )
 def get_task(
     workflow_id: int,
     task_id: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    workflow = db.get(Workflow, workflow_id)
-
-    if workflow is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Workflow not found.",
-        )
+    workflow = get_user_workflow(db, workflow_id, current_user)
 
     task = db.get(Task, task_id)
 
-    if task is None or task.workflow_id != workflow_id:
+    if task is None or task.workflow_id != workflow.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Task not found in this workflow.",
@@ -121,25 +107,20 @@ def get_task(
     "/{task_id}",
     response_model=TaskResponse,
     summary="Update task",
-    description="Partially update fields of an existing task within a workflow.",
+    description="Partially update fields of an existing task within a workflow owned by the authenticated user.",
 )
 def update_task(
     workflow_id: int,
     task_id: int,
     task_data: TaskUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    workflow = db.get(Workflow, workflow_id)
-
-    if workflow is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Workflow not found.",
-        )
+    workflow = get_user_workflow(db, workflow_id, current_user)
 
     task = db.get(Task, task_id)
 
-    if task is None or task.workflow_id != workflow_id:
+    if task is None or task.workflow_id != workflow.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Task not found in this workflow.",
@@ -166,21 +147,16 @@ def update_task(
     "/{task_id}/status",
     response_model=TaskResponse,
     summary="Update task status",
-    description="Update the status of an existing task within a workflow.",
+    description="Update the status of an existing task within a workflow owned by the authenticated user.",
 )
 def update_task_status(
     workflow_id: int,
     task_id: int,
     status_data: TaskStatusUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    workflow = db.get(Workflow, workflow_id)
-
-    if workflow is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Workflow not found.",
-        )
+    workflow = get_user_workflow(db, workflow_id, current_user)
 
     task = db.get(Task, task_id)
 
@@ -190,7 +166,7 @@ def update_task_status(
             detail="Task not found.",
         )
 
-    if task.workflow_id != workflow_id:
+    if task.workflow_id != workflow.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Task not found in this workflow.",

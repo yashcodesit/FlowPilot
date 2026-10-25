@@ -5,8 +5,10 @@ from app.main import app
 from app.models.task import Task
 from app.models.task_dependency import TaskDependency
 from app.models.workflow import Workflow
+import httpx
 from app.schemas.generation import (
     GeneratedTaskProposal,
+    WorkflowGenerateRequest,
     WorkflowProposal,
 )
 from app.services.ai_generator import (
@@ -15,6 +17,8 @@ from app.services.ai_generator import (
     AIRateLimitError,
     AIServiceNotConfiguredError,
     AITimeoutError,
+    AIWorkflowProvider,
+    NvidiaWorkflowGenerator,
     WorkflowAIGenerator,
     get_ai_generator,
 )
@@ -352,7 +356,7 @@ def test_missing_api_configuration(client):
 
     response = client.post("/workflows/generate", json={"goal": "Build portfolio"})
     assert response.status_code == 503
-    assert "Missing GEMINI_API_KEY" in response.json()["detail"]
+    assert "Missing NVIDIA_API_KEY" in response.json()["detail"]
 
 
 def test_provider_failure_handling(client):
@@ -413,3 +417,284 @@ def test_generation_does_not_persist_to_database(client, valid_proposal, db_sess
     assert len(db_session.scalars(select(Workflow)).all()) == 0
     assert len(db_session.scalars(select(Task)).all()) == 0
     assert len(db_session.scalars(select(TaskDependency)).all()) == 0
+
+
+# ============================================================================
+# 6. NVIDIA Provider Unit Tests (Mocked Client)
+# ============================================================================
+
+def test_nvidia_generator_success():
+    """Verify that NvidiaWorkflowGenerator correctly structures requests and parses valid responses."""
+    captured_requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_requests.append(request)
+        return httpx.Response(
+            status_code=200,
+            json={
+                "id": "chatcmpl-mock",
+                "object": "chat.completion",
+                "created": 1234567890,
+                "model": "minimaxai/minimax-m3.1-flash",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": (
+                                '{"title": "Mock Website Launch", "description": "Launch description", '
+                                '"tasks": [{"ref": "T1", "title": "Planning", "description": "Plan", '
+                                '"priority": "high", "estimated_hours": 3.5, "depends_on": []}]}'
+                            ),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(
+        api_key="test-nvapi-key",
+        model="minimaxai/minimax-m3.1-flash",
+        base_url="https://integrate.api.nvidia.com/v1",
+        client=client,
+    )
+
+    req = WorkflowGenerateRequest(
+        goal="Launch marketing website",
+        deadline_days=7,
+        hours_per_day=3.0,
+        experience_level="intermediate",
+        additional_context="Focus on SEO and analytics.",
+    )
+
+    proposal = generator.generate_proposal(req)
+
+    assert proposal.title == "Mock Website Launch"
+    assert len(proposal.tasks) == 1
+    assert proposal.tasks[0].ref == "T1"
+    assert proposal.tasks[0].estimated_hours == 3.5
+
+    assert len(captured_requests) == 1
+    sent_request = captured_requests[0]
+    assert str(sent_request.url) == "https://integrate.api.nvidia.com/v1/chat/completions"
+    assert sent_request.headers["Authorization"] == "Bearer test-nvapi-key"
+    assert sent_request.headers["Content-Type"] == "application/json"
+
+    import json
+    body = json.loads(sent_request.content.decode("utf-8"))
+    assert body["model"] == "minimaxai/minimax-m3.1-flash"
+    assert body["temperature"] == 0.2
+    assert body["response_format"] == {"type": "json_object"}
+    assert len(body["messages"]) == 2
+    assert body["messages"][0]["role"] == "system"
+    assert body["messages"][1]["role"] == "user"
+    assert "Launch marketing website" in body["messages"][1]["content"]
+
+
+def test_nvidia_generator_markdown_wrapped_json():
+    """Verify that model responses wrapped in markdown code blocks are safely extracted."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": (
+                                "```json\n"
+                                '{"title": "Markdown Proposal", "description": "Desc", "tasks": ['
+                                '{"ref": "T1", "title": "Setup", "priority": "medium", "estimated_hours": 2.0, "depends_on": []}'
+                                "]}\n"
+                                "```"
+                            ),
+                        }
+                    }
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client)
+
+    proposal = generator.generate_proposal(WorkflowGenerateRequest(goal="Setup CI pipeline"))
+    assert proposal.title == "Markdown Proposal"
+    assert len(proposal.tasks) == 1
+
+
+def test_nvidia_generator_missing_api_key(monkeypatch):
+    """Verify that missing API key raises AIServiceNotConfiguredError with NVIDIA reference."""
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    generator = NvidiaWorkflowGenerator(api_key=None)
+
+    with pytest.raises(AIServiceNotConfiguredError) as exc_info:
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+    assert "Missing NVIDIA_API_KEY" in str(exc_info.value.message)
+    assert exc_info.value.status_code == 503
+
+
+def test_nvidia_generator_rate_limit():
+    """Verify that HTTP 429 from NVIDIA endpoint raises AIRateLimitError."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status_code=429, json={"error": "Rate limit exceeded"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client)
+
+    with pytest.raises(AIRateLimitError) as exc_info:
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+    assert exc_info.value.status_code == 429
+
+
+def test_nvidia_generator_timeout_exception():
+    """Verify that client-side timeout raises AITimeoutError."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("Read timed out")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client)
+
+    with pytest.raises(AITimeoutError) as exc_info:
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+    assert exc_info.value.status_code == 504
+
+
+def test_nvidia_generator_gateway_timeout():
+    """Verify that HTTP 504 from NVIDIA gateway raises AITimeoutError."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status_code=504, text="Gateway Timeout")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client)
+
+    with pytest.raises(AITimeoutError):
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+
+def test_nvidia_generator_auth_failure():
+    """Verify that HTTP 401 raises AIProviderError without leaking credentials."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status_code=401, json={"error": "Invalid API key"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="secret-key-12345", client=client)
+
+    with pytest.raises(AIProviderError) as exc_info:
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+    assert exc_info.value.status_code == 502
+    assert "authentication failed" in str(exc_info.value.message)
+    assert "secret-key-12345" not in str(exc_info.value.message)
+
+
+def test_nvidia_generator_provider_error():
+    """Verify that upstream 500 error raises AIProviderError."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=500,
+            json={"error": {"message": "Internal inference engine error"}},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client)
+
+    with pytest.raises(AIProviderError) as exc_info:
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+    assert exc_info.value.status_code == 502
+    assert "Internal inference engine error" in str(exc_info.value.message)
+
+
+def test_nvidia_generator_network_error():
+    """Verify that connection failure raises AIProviderError."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("Connection refused")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client)
+
+    with pytest.raises(AIProviderError) as exc_info:
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+    assert exc_info.value.status_code == 502
+    assert "Failed to connect" in str(exc_info.value.message)
+
+
+def test_nvidia_generator_empty_content():
+    """Verify that empty content raises AIParsingError."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=200,
+            json={"choices": [{"message": {"role": "assistant", "content": "   "}}]},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client)
+
+    with pytest.raises(AIParsingError):
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+
+def test_nvidia_generator_malformed_json():
+    """Verify that malformed JSON raises AIParsingError."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=200,
+            json={"choices": [{"message": {"role": "assistant", "content": "{not valid json}"}}]},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client)
+
+    with pytest.raises(AIParsingError):
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+
+def test_nvidia_generator_invalid_schema():
+    """Verify that semantically invalid JSON (e.g. non-positive duration) raises AIParsingError."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": (
+                                '{"title": "Invalid Proposal", "tasks": ['
+                                '{"ref": "T1", "title": "Task 1", "estimated_hours": -5.0}]}'
+                            ),
+                        }
+                    }
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client)
+
+    with pytest.raises(AIParsingError):
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+
+def test_nvidia_generator_endpoint_urls():
+    """Verify base URL resolution handles both /v1 and /chat/completions cleanly."""
+    gen1 = NvidiaWorkflowGenerator(base_url="https://custom.api.nvidia.com/v1")
+    assert gen1.endpoint_url == "https://custom.api.nvidia.com/v1/chat/completions"
+
+    gen2 = NvidiaWorkflowGenerator(base_url="https://custom.api.nvidia.com/v1/chat/completions")
+    assert gen2.endpoint_url == "https://custom.api.nvidia.com/v1/chat/completions"
+
+
+def test_nvidia_generator_service_boundary():
+    """Verify that NvidiaWorkflowGenerator adheres to the AIWorkflowProvider interface."""
+    assert issubclass(NvidiaWorkflowGenerator, AIWorkflowProvider)
+    assert issubclass(WorkflowAIGenerator, AIWorkflowProvider)
+    gen = WorkflowAIGenerator(api_key="test-key")
+    assert isinstance(gen, AIWorkflowProvider)
+

@@ -11,7 +11,7 @@ class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: str | None = None
     priority: TaskPriority = "medium"
-    estimated_hours: float | None = Field(default=None, gt=0)
+    estimated_hours: float | None = Field(default=None, gt=0, le=10000)
 
     @field_validator("title")
     @classmethod
@@ -30,7 +30,7 @@ class TaskUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
     priority: TaskPriority | None = None
-    estimated_hours: float | None = Field(default=None, gt=0)
+    estimated_hours: float | None = Field(default=None, gt=0, le=10000)
     status: TaskStatus | None = None
 
     @field_validator("title")
