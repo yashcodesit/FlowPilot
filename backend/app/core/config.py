@@ -3,11 +3,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Environment
+ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development").lower()
+
+# JWT Authentication
 DEFAULT_JWT_ALGORITHM = "HS256"
 DEFAULT_ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
-JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", DEFAULT_JWT_ALGORITHM)
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", str(DEFAULT_ACCESS_TOKEN_EXPIRE_MINUTES)))
+JWT_ALGORITHM: str = os.getenv("JWT_ALGORITHM", DEFAULT_JWT_ALGORITHM)
+ACCESS_TOKEN_EXPIRE_MINUTES: int = int(
+    os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", str(DEFAULT_ACCESS_TOKEN_EXPIRE_MINUTES))
+)
 
 
 def get_jwt_secret_key() -> str:
@@ -19,3 +25,67 @@ def get_jwt_secret_key() -> str:
             "Please configure JWT_SECRET_KEY in your .env file."
         )
     return key.strip()
+
+
+# CORS Configuration
+CORS_ALLOWED_ORIGINS_RAW: str = os.getenv("CORS_ALLOWED_ORIGINS", "")
+
+
+def get_cors_origins() -> list[str]:
+    """
+    Parse allowed CORS origins.
+    In production, cross-origin access is denied by default unless explicitly configured.
+    In development, standard local development server ports are permitted for convenience.
+    Wildcard origins are never permitted with credentials.
+    """
+    raw = os.getenv("CORS_ALLOWED_ORIGINS", "").strip()
+    if raw:
+        origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+        return origins
+
+    if ENVIRONMENT == "production":
+        # Deny all cross-origin requests by default in production
+        return []
+
+    # Safe defaults for local development
+    return [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+
+
+# Rate Limiting Configuration
+RATE_LIMIT_ENABLED: bool = os.getenv("RATE_LIMIT_ENABLED", "true").lower() in ("true", "1", "yes")
+RATE_LIMIT_STORAGE_URL: str = os.getenv("RATE_LIMIT_STORAGE_URL", "memory://")
+RATE_LIMIT_LOGIN: str = os.getenv("RATE_LIMIT_LOGIN", "5/minute")
+RATE_LIMIT_REGISTER: str = os.getenv("RATE_LIMIT_REGISTER", "3/minute")
+RATE_LIMIT_GENERATE: str = os.getenv("RATE_LIMIT_GENERATE", "10/minute")
+RATE_LIMIT_COMMIT: str = os.getenv("RATE_LIMIT_COMMIT", "15/minute")
+
+# Request Size and Resource Limits
+MAX_REQUEST_BODY_SIZE_BYTES: int = int(
+    os.getenv("MAX_REQUEST_BODY_SIZE_BYTES", str(1024 * 1024))  # 1 MB default
+)
+MAX_TASKS_PER_WORKFLOW: int = int(os.getenv("MAX_TASKS_PER_WORKFLOW", "100"))
+MAX_DEPENDENCIES_PER_TASK: int = int(os.getenv("MAX_DEPENDENCIES_PER_TASK", "50"))
+
+# AI Service Configuration
+AI_PROVIDER: str = os.getenv("AI_PROVIDER", "groq").lower().strip()
+
+# Groq AI Configuration (Primary Provider)
+GROQ_API_KEY: str | None = os.getenv("GROQ_API_KEY")
+GROQ_BASE_URL: str = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+GROQ_MODEL: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_TIMEOUT_SECONDS: float = float(os.getenv("GROQ_TIMEOUT_SECONDS", "60.0"))
+GROQ_MAX_RETRIES: int = int(os.getenv("GROQ_MAX_RETRIES", "2"))
+GROQ_MAX_TOKENS: int = int(os.getenv("GROQ_MAX_TOKENS", "4096"))
+
+# NVIDIA AI Configuration (Secondary / Fallback Provider)
+NVIDIA_API_KEY: str | None = os.getenv("NVIDIA_API_KEY")
+NVIDIA_BASE_URL: str = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1")
+NVIDIA_MODEL: str = os.getenv("NVIDIA_MODEL", "minimaxai/minimax-m3.1-flash")
+NVIDIA_TIMEOUT_SECONDS: float = float(os.getenv("NVIDIA_TIMEOUT_SECONDS", "180.0"))
+NVIDIA_MAX_RETRIES: int = int(os.getenv("NVIDIA_MAX_RETRIES", "2"))
+NVIDIA_MAX_TOKENS: int = int(os.getenv("NVIDIA_MAX_TOKENS", "2500"))

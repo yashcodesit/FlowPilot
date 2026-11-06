@@ -1,0 +1,118 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { WorkflowDetailPage } from '../pages/WorkflowDetailPage';
+import { workflowsApi } from '../api/workflows';
+import { tasksApi } from '../api/tasks';
+import { schedulingApi } from '../api/scheduling';
+
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({
+    user: { id: 1, email: 'alex@example.com' },
+    isAuthenticated: true,
+  }),
+}));
+
+vi.mock('../api/workflows', () => ({
+  workflowsApi: {
+    getById: vi.fn(),
+  },
+}));
+
+vi.mock('../api/tasks', () => ({
+  tasksApi: {
+    listByWorkflow: vi.fn(),
+    listDependencies: vi.fn(),
+    updateStatus: vi.fn(),
+    create: vi.fn(),
+    addDependency: vi.fn(),
+  },
+}));
+
+vi.mock('../api/scheduling', () => ({
+  schedulingApi: {
+    getSchedule: vi.fn(),
+  },
+}));
+
+describe('WorkflowDetailPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('renders workflow details, tasks, and handles task status changes', async () => {
+    vi.mocked(workflowsApi.getById).mockResolvedValue({
+      id: 55,
+      user_id: 1,
+      title: 'Infrastructure Automation',
+      description: 'Terraform and Kubernetes setup',
+      status: 'draft',
+      created_at: '2026-10-25T12:00:00Z',
+    });
+
+    vi.mocked(tasksApi.listByWorkflow).mockResolvedValue([
+      {
+        id: 501,
+        workflow_id: 55,
+        title: 'Provision VPC',
+        description: 'Create multi-az VPC',
+        status: 'pending',
+        priority: 'high',
+        estimated_hours: 3.5,
+        due_at: null,
+        created_at: '2026-10-25T12:00:00Z',
+      },
+    ]);
+
+    vi.mocked(tasksApi.listDependencies).mockResolvedValue([]);
+
+    vi.mocked(schedulingApi.getSchedule).mockResolvedValue({
+      workflow_id: 55,
+      workflow_title: 'Infrastructure Automation',
+      schedule: [
+        {
+          task_id: 501,
+          title: 'Provision VPC',
+          estimated_hours: 3.5,
+          depends_on: [],
+          earliest_start_hour: 0,
+          earliest_finish_hour: 3.5,
+        },
+      ],
+      total_duration_hours: 3.5,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/workflows/55']}>
+        <Routes>
+          <Route path="/workflows/:workflowId" element={<WorkflowDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    // Verify Title & Tasks
+    await waitFor(() => {
+      expect(screen.getByText('Infrastructure Automation')).toBeInTheDocument();
+      expect(screen.getByText('Provision VPC')).toBeInTheDocument();
+      expect(screen.getByText('#501')).toBeInTheDocument();
+    });
+
+    // Change Task Status to "in_progress"
+    const statusSelect = screen.getByDisplayValue('Pending');
+    fireEvent.change(statusSelect, { target: { value: 'in_progress' } });
+
+    await waitFor(() => {
+      expect(tasksApi.updateStatus).toHaveBeenCalledWith(55, 501, 'in_progress');
+    });
+
+    // Switch to Schedule Tab
+    const scheduleTab = screen.getByRole('button', { name: /schedule & timeline/i });
+    fireEvent.click(scheduleTab);
+
+    await waitFor(() => {
+      expect(screen.getByText(/calculated earliest-start schedule/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/3\.5 hrs/i).length).toBeGreaterThan(0);
+    });
+  });
+});

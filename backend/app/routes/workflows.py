@@ -1,9 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
+from app.core.config import RATE_LIMIT_COMMIT
+from app.core.rate_limiter import limiter
 from app.db.session import get_db
 from app.models.user import User
 from app.models.workflow import Workflow
@@ -11,7 +13,7 @@ from app.schemas.proposal import (
     WorkflowProposalCommitRequest,
     WorkflowProposalCommitResponse,
 )
-from app.schemas.workflow import WorkflowCreate, WorkflowResponse
+from app.schemas.workflow import WorkflowCreate, WorkflowResponse, WorkflowUpdate
 from app.services.proposal_committer import (
     ProposalCommitError,
     commit_workflow_proposal,
@@ -32,13 +34,15 @@ router = APIRouter(prefix="/workflows", tags=["Workflows"])
         "Ownership is derived from the authenticated user and cannot be spoofed."
     ),
 )
+@limiter.limit(RATE_LIMIT_COMMIT)
 def commit_proposal(
-    request: WorkflowProposalCommitRequest,
+    request: Request,
+    commit_request: WorkflowProposalCommitRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> WorkflowProposalCommitResponse:
     try:
-        return commit_workflow_proposal(db=db, proposal=request.proposal, user=current_user)
+        return commit_workflow_proposal(db=db, proposal=commit_request.proposal, user=current_user)
     except ProposalValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -49,7 +53,6 @@ def commit_proposal(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
         ) from exc
-
 
 
 @router.post(
@@ -98,9 +101,11 @@ def create_workflow(
     "",
     response_model=list[WorkflowResponse],
     summary="List workflows",
-    description="List all workflows owned by the authenticated user.",
+    description="List all workflows owned by the authenticated user with optional pagination.",
 )
 def list_workflows(
+    limit: int = Query(default=50, ge=1, le=100, description="Maximum number of workflows to return (1-100)"),
+    offset: int = Query(default=0, ge=0, description="Number of workflows to skip"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -108,6 +113,8 @@ def list_workflows(
         select(Workflow)
         .where(Workflow.user_id == current_user.id)
         .order_by(Workflow.created_at.desc())
+        .limit(limit)
+        .offset(offset)
     )
     return db.scalars(statement).all()
 
@@ -130,3 +137,77 @@ def get_workflow(
             detail="Workflow not found.",
         )
     return workflow
+
+
+@router.patch(
+    "/{workflow_id}",
+    response_model=WorkflowResponse,
+    summary="Update workflow",
+    description="Partially update a workflow owned by the authenticated user.",
+)
+def update_workflow(
+    workflow_id: int,
+    workflow_data: WorkflowUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    workflow = db.get(Workflow, workflow_id)
+    if workflow is None or workflow.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workflow not found.",
+        )
+
+    update_fields = workflow_data.model_dump(exclude_unset=True)
+
+    if not update_fields:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="No fields provided for update.",
+        )
+
+    for field, value in update_fields.items():
+        setattr(workflow, field, value)
+
+    try:
+        db.commit()
+        db.refresh(workflow)
+        return workflow
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not update workflow.",
+        ) from exc
+
+
+@router.delete(
+    "/{workflow_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete workflow",
+    description=(
+        "Permanently delete a workflow and all associated tasks and dependencies. "
+        "This action is irreversible. Ownership is enforced."
+    ),
+)
+def delete_workflow(
+    workflow_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    workflow = db.get(Workflow, workflow_id)
+    if workflow is None or workflow.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workflow not found.",
+        )
+
+    try:
+        db.delete(workflow)
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not delete workflow.",
+        ) from exc

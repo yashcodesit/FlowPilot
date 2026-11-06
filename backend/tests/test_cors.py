@@ -1,0 +1,71 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import get_cors_origins
+from app.main import app
+
+
+def test_cors_permitted_origin_get(client):
+    """Permitted frontend origin receives Access-Control-Allow-Origin and credentials headers."""
+    response = client.get(
+        "/health",
+        headers={"Origin": "http://localhost:5173"},
+    )
+    assert response.status_code == 200
+    assert response.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    assert response.headers.get("access-control-allow-credentials") == "true"
+
+
+def test_cors_preflight_options_permitted(client):
+    """Preflight OPTIONS request from permitted origin succeeds with allowed methods and headers."""
+    response = client.options(
+        "/auth/login",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    assert "POST" in response.headers.get("access-control-allow-methods", "")
+    assert response.headers.get("access-control-allow-credentials") == "true"
+
+
+def test_cors_rejected_origin_get(client):
+    """Rejected origin does not receive Access-Control-Allow-Origin header."""
+    response = client.get(
+        "/health",
+        headers={"Origin": "https://malicious-site.example.com"},
+    )
+    assert response.status_code == 200
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_cors_preflight_options_rejected(client):
+    """Preflight OPTIONS request from rejected origin fails without allow-origin header."""
+    response = client.options(
+        "/auth/login",
+        headers={
+            "Origin": "https://malicious-site.example.com",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    # Browsers interpret lack of access-control-allow-origin or HTTP 400 as preflight rejection
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_cors_exposed_headers(client):
+    """Exposed headers include Retry-After so frontend can access rate limit feedback."""
+    response = client.get(
+        "/health",
+        headers={"Origin": "http://localhost:5173"},
+    )
+    exposed = response.headers.get("access-control-expose-headers", "")
+    assert "retry-after" in exposed.lower()
+
+
+def test_cors_no_wildcard_with_credentials():
+    """Verify that wildcard origin '*' is never configured alongside allow_credentials=True."""
+    origins = get_cors_origins()
+    assert "*" not in origins, "Wildcard '*' must never be combined with credentialed requests."

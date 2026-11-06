@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user, get_user_workflow
+from app.core.config import MAX_TASKS_PER_WORKFLOW
 from app.db.session import get_db
 from app.models.task import Task
 from app.models.user import User
@@ -35,6 +36,15 @@ def create_task(
 ):
     workflow = get_user_workflow(db, workflow_id, current_user)
 
+    current_count = db.scalar(
+        select(func.count(Task.id)).where(Task.workflow_id == workflow.id)
+    ) or 0
+    if current_count >= MAX_TASKS_PER_WORKFLOW:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Workflow has reached the maximum allowed limit of {MAX_TASKS_PER_WORKFLOW} tasks.",
+        )
+
     task = Task(
         workflow_id=workflow.id,
         title=task_data.title,
@@ -60,10 +70,12 @@ def create_task(
     "",
     response_model=list[TaskResponse],
     summary="List tasks",
-    description="List all tasks belonging to a workflow owned by the authenticated user.",
+    description="List all tasks belonging to a workflow owned by the authenticated user with optional pagination.",
 )
 def list_tasks(
     workflow_id: int,
+    limit: int = Query(default=100, ge=1, le=200, description="Maximum number of tasks to return (1-200)"),
+    offset: int = Query(default=0, ge=0, description="Number of tasks to skip"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -73,6 +85,8 @@ def list_tasks(
         select(Task)
         .where(Task.workflow_id == workflow.id)
         .order_by(Task.created_at.asc())
+        .limit(limit)
+        .offset(offset)
     )
 
     return db.scalars(statement).all()
@@ -183,4 +197,37 @@ def update_task_status(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Could not update task status.",
+        ) from exc
+
+
+@router.delete(
+    "/{task_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete task",
+    description="Permanently delete a task from a workflow owned by the authenticated user.",
+)
+def delete_task(
+    workflow_id: int,
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    workflow = get_user_workflow(db, workflow_id, current_user)
+
+    task = db.get(Task, task_id)
+
+    if task is None or task.workflow_id != workflow.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Task not found in this workflow.",
+        )
+
+    try:
+        db.delete(task)
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not delete task.",
         ) from exc

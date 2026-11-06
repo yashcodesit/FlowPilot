@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+import time
 from typing import Any
 
 from dotenv import load_dotenv
@@ -15,9 +16,26 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "minimaxai/minimax-m3.1-flash"
-DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
-DEFAULT_TIMEOUT_SECONDS = 90.0
+# Groq Defaults (Primary Provider)
+GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
+GROQ_DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
+GROQ_DEFAULT_TIMEOUT_SECONDS = float(os.getenv("GROQ_TIMEOUT_SECONDS", "60.0"))
+GROQ_DEFAULT_MAX_RETRIES = int(os.getenv("GROQ_MAX_RETRIES", "2"))
+GROQ_DEFAULT_MAX_TOKENS = int(os.getenv("GROQ_MAX_TOKENS", "4096"))
+
+# NVIDIA Defaults (Secondary / Optional Provider)
+NVIDIA_DEFAULT_MODEL = "minimaxai/minimax-m3.1-flash"
+NVIDIA_DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
+NVIDIA_DEFAULT_TIMEOUT_SECONDS = float(os.getenv("NVIDIA_TIMEOUT_SECONDS", "180.0"))
+NVIDIA_DEFAULT_MAX_RETRIES = int(os.getenv("NVIDIA_MAX_RETRIES", "2"))
+NVIDIA_DEFAULT_MAX_TOKENS = int(os.getenv("NVIDIA_MAX_TOKENS", "2500"))
+
+# Backward Compatibility Defaults
+DEFAULT_MODEL = GROQ_DEFAULT_MODEL
+DEFAULT_BASE_URL = GROQ_DEFAULT_BASE_URL
+DEFAULT_TIMEOUT_SECONDS = GROQ_DEFAULT_TIMEOUT_SECONDS
+DEFAULT_MAX_RETRIES = GROQ_DEFAULT_MAX_RETRIES
+DEFAULT_MAX_TOKENS = GROQ_DEFAULT_MAX_TOKENS
 
 
 class AIServiceError(Exception):
@@ -33,8 +51,13 @@ class AIServiceNotConfiguredError(AIServiceError):
     def __init__(
         self,
         message: str = "AI workflow generation is not configured. Missing NVIDIA_API_KEY.",
+        provider: str | None = None,
     ):
-        super().__init__(message=message, status_code=503)
+        if provider:
+            msg = f"AI workflow generation is not configured. Missing {provider.upper()}_API_KEY."
+        else:
+            msg = message
+        super().__init__(message=msg, status_code=503)
 
 
 class AIRateLimitError(AIServiceError):
@@ -98,7 +121,8 @@ def build_system_prompt() -> str:
         "   - Do NOT create dependency cycles. A task cannot depend on itself or future tasks.\n"
         "   - All references in 'depends_on' must match defined task references in the proposal.\n"
         "6. Provide a concise, professional title and description for the workflow.\n"
-        "7. Return RAW JSON ONLY, without markdown code fences or explanatory prose."
+        "7. Return RAW JSON ONLY, without markdown code fences or explanatory prose.\n"
+        '8. Strict JSON formatting: All keys MUST be exact lowercase identifier strings without colons or spaces in the key name (e.g. use "title", NEVER "title: ").'
     )
 
 
@@ -121,6 +145,31 @@ def build_user_prompt(request: WorkflowGenerateRequest) -> str:
     return "\n".join(prompt_lines)
 
 
+def sanitize_parsed_json(data: Any) -> Any:
+    """
+    Recursively normalize harmless formatting inconsistencies in parsed AI JSON:
+    - Strips leading and trailing whitespace from string keys.
+    - Strips trailing colons from string keys (e.g. 'title: ' -> 'title', 'ref:' -> 'ref').
+
+    Does NOT fabricate missing fields, alter values, or silently repair
+    fundamentally invalid or ambiguous AI output. Pydantic validation remains the final authority.
+    """
+    if isinstance(data, dict):
+        sanitized: dict[str, Any] = {}
+        for key, value in data.items():
+            if isinstance(key, str):
+                clean_key = key.strip()
+                while clean_key.endswith(":"):
+                    clean_key = clean_key[:-1].strip()
+            else:
+                clean_key = str(key)
+            sanitized[clean_key] = sanitize_parsed_json(value)
+        return sanitized
+    elif isinstance(data, list):
+        return [sanitize_parsed_json(item) for item in data]
+    return data
+
+
 def extract_json_content(raw_text: str) -> str:
     """Extract raw JSON string from potentially markdown-wrapped model output."""
     text = raw_text.strip()
@@ -139,6 +188,31 @@ def extract_json_content(raw_text: str) -> str:
     return text
 
 
+def extract_and_parse_json(raw_text: str) -> dict[str, Any]:
+    """
+    Extract JSON string from raw model output, resolve minor formatting artifacts
+    such as trailing commas, parse into Python objects, and sanitize dictionary keys.
+    """
+    clean_json_str = extract_json_content(raw_text)
+
+    # Attempt primary JSON decode
+    try:
+        parsed = json.loads(clean_json_str)
+    except json.JSONDecodeError:
+        # Fallback: remove trailing commas before closing braces/brackets
+        sanitized_commas = re.sub(r",\s*([\]\}])", r"\1", clean_json_str)
+        try:
+            parsed = json.loads(sanitized_commas)
+        except json.JSONDecodeError as exc:
+            logger.error("JSON decode failed on AI output: %s", str(exc))
+            raise AIParsingError("AI service returned an unreadable response.") from exc
+
+    if not isinstance(parsed, dict):
+        raise AIParsingError(f"Expected AI output to be a JSON object, got {type(parsed).__name__}.")
+
+    return sanitize_parsed_json(parsed)
+
+
 class AIWorkflowProvider(ABC):
     """Abstract interface defining the replaceable service boundary for AI workflow providers."""
 
@@ -148,10 +222,10 @@ class AIWorkflowProvider(ABC):
         raise NotImplementedError
 
 
-class NvidiaWorkflowGenerator(AIWorkflowProvider):
+class OpenAICompatibleWorkflowGenerator(AIWorkflowProvider):
     """
-    Service to generate workflow proposals using NVIDIA's OpenAI-compatible
-    Chat Completions API.
+    Reusable base service for OpenAI-compatible chat-completions providers
+    (Groq, NVIDIA NIM, OpenAI, etc.).
     """
 
     def __init__(
@@ -159,29 +233,46 @@ class NvidiaWorkflowGenerator(AIWorkflowProvider):
         api_key: str | None = None,
         model: str | None = None,
         base_url: str | None = None,
-        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        timeout: float = 60.0,
+        max_retries: int = 2,
+        max_tokens: int = 4096,
         client: httpx.Client | None = None,
+        provider_name: str = "AI",
+        api_key_env_var: str = "API_KEY",
     ):
-        self.api_key = api_key or os.getenv("NVIDIA_API_KEY")
-        self.model = model or os.getenv("NVIDIA_MODEL") or DEFAULT_MODEL
-        raw_base_url = (base_url or os.getenv("NVIDIA_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+        self.api_key = api_key
+        self.model = model or ""
+        raw_base_url = (base_url or "").rstrip("/")
         if raw_base_url.endswith("/chat/completions"):
             self.endpoint_url = raw_base_url
         else:
             self.endpoint_url = f"{raw_base_url}/chat/completions"
 
         self.timeout = timeout
+        self.max_retries = max_retries
+        self.max_tokens = max_tokens
         self._client = client
+        self.provider_name = provider_name
+        self.api_key_env_var = api_key_env_var
 
     def _get_client(self) -> httpx.Client:
         if self._client is not None:
             return self._client
-        return httpx.Client(timeout=self.timeout)
+        granular_timeout = httpx.Timeout(
+            timeout=self.timeout,
+            connect=10.0,
+            read=self.timeout,
+            write=20.0,
+        )
+        return httpx.Client(timeout=granular_timeout)
 
     def generate_proposal(self, request: WorkflowGenerateRequest) -> WorkflowProposal:
-        """Call NVIDIA Chat Completions API to generate a structured workflow proposal."""
+        """Call OpenAI-compatible Chat Completions API with bounded retries and backoff."""
         if not self.api_key:
-            raise AIServiceNotConfiguredError()
+            raise AIServiceNotConfiguredError(
+                message=f"AI workflow generation is not configured. Missing {self.api_key_env_var}.",
+                provider=self.provider_name,
+            )
 
         system_prompt = build_system_prompt()
         user_prompt = build_user_prompt(request)
@@ -199,96 +290,257 @@ class NvidiaWorkflowGenerator(AIWorkflowProvider):
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": 0.2,
+            "max_tokens": self.max_tokens,
             "response_format": {"type": "json_object"},
         }
 
         client = self._get_client()
         should_close_client = self._client is None
 
+        last_error: Exception | None = None
+
         try:
-            response = client.post(
-                self.endpoint_url,
-                headers=headers,
-                json=payload,
-            )
-        except httpx.TimeoutException as exc:
-            logger.error("NVIDIA API request timed out: %s", type(exc).__name__)
-            raise AITimeoutError() from exc
-        except httpx.RequestError as exc:
-            logger.error("NVIDIA API network connection error: %s", type(exc).__name__)
-            raise AIProviderError("Failed to connect to AI service provider.", status_code=502) from exc
-        except Exception as exc:
-            logger.error("Unexpected error contacting NVIDIA API: %s", type(exc).__name__)
-            raise AIProviderError("Unexpected error contacting AI service provider.", status_code=502) from exc
+            for attempt in range(self.max_retries + 1):
+                start_time = time.perf_counter()
+                try:
+                    response = client.post(
+                        self.endpoint_url,
+                        headers=headers,
+                        json=payload,
+                    )
+                except httpx.TimeoutException as exc:
+                    logger.warning(
+                        "%s API request timed out on attempt %d/%d: %s",
+                        self.provider_name,
+                        attempt + 1,
+                        self.max_retries + 1,
+                        type(exc).__name__,
+                    )
+                    last_error = AITimeoutError()
+                    if attempt < self.max_retries:
+                        time.sleep(1.0 * (2 ** attempt))
+                        continue
+                    raise last_error from exc
+                except httpx.RequestError as exc:
+                    logger.warning(
+                        "%s API network error on attempt %d/%d: %s",
+                        self.provider_name,
+                        attempt + 1,
+                        self.max_retries + 1,
+                        type(exc).__name__,
+                    )
+                    last_error = AIProviderError(
+                        f"Failed to connect to {self.provider_name} service provider.",
+                        status_code=502,
+                    )
+                    if attempt < self.max_retries:
+                        time.sleep(1.0 * (2 ** attempt))
+                        continue
+                    raise last_error from exc
+                except Exception as exc:
+                    logger.error(
+                        "Unexpected error contacting %s API: %s",
+                        self.provider_name,
+                        type(exc).__name__,
+                    )
+                    raise AIProviderError(
+                        f"Unexpected error contacting {self.provider_name} service provider.",
+                        status_code=502,
+                    ) from exc
+
+                elapsed = time.perf_counter() - start_time
+
+                # Check HTTP status codes
+                if response.status_code == 429:
+                    logger.warning(
+                        "%s API rate limit reached on attempt %d/%d (HTTP 429).",
+                        self.provider_name,
+                        attempt + 1,
+                        self.max_retries + 1,
+                    )
+                    last_error = AIRateLimitError()
+                    if attempt < self.max_retries:
+                        time.sleep(2.0 * (2 ** attempt))
+                        continue
+                    raise last_error
+
+                if response.status_code in (401, 403):
+                    logger.error(
+                        "%s API authentication failed (HTTP %s).",
+                        self.provider_name,
+                        response.status_code,
+                    )
+                    raise AIProviderError(
+                        f"{self.provider_name} service authentication failed.",
+                        status_code=502,
+                    )
+
+                if response.status_code in (408, 504):
+                    logger.warning(
+                        "%s API gateway timeout on attempt %d/%d (HTTP %s).",
+                        self.provider_name,
+                        attempt + 1,
+                        self.max_retries + 1,
+                        response.status_code,
+                    )
+                    last_error = AITimeoutError()
+                    if attempt < self.max_retries:
+                        time.sleep(1.5 * (2 ** attempt))
+                        continue
+                    raise last_error
+
+                if response.is_error:
+                    logger.warning(
+                        "%s API returned error status on attempt %d/%d: %s",
+                        self.provider_name,
+                        attempt + 1,
+                        self.max_retries + 1,
+                        response.status_code,
+                    )
+                    err_detail = f"{self.provider_name} service provider error."
+                    try:
+                        err_json = response.json()
+                        if isinstance(err_json, dict) and "error" in err_json:
+                            err_obj = err_json["error"]
+                            if isinstance(err_obj, dict) and "message" in err_obj:
+                                err_detail = f"{self.provider_name} service provider error: {err_obj['message']}"
+                            elif isinstance(err_obj, str):
+                                err_detail = f"{self.provider_name} service provider error: {err_obj}"
+                    except Exception:
+                        pass
+
+                    if response.status_code in (500, 502, 503) and attempt < self.max_retries:
+                        time.sleep(1.5 * (2 ** attempt))
+                        continue
+
+                    raise AIProviderError(err_detail, status_code=502)
+
+                # Successful HTTP response: parse JSON response body
+                try:
+                    data = response.json()
+                except Exception as exc:
+                    logger.error("%s API returned non-JSON payload: %s", self.provider_name, type(exc).__name__)
+                    raise AIParsingError(f"{self.provider_name} service returned an unreadable response.") from exc
+
+                choices = data.get("choices")
+                if not choices or not isinstance(choices, list):
+                    logger.error("%s API response missing valid choices array.", self.provider_name)
+                    raise AIParsingError(f"{self.provider_name} service returned an unexpected response structure.")
+
+                message = choices[0].get("message", {})
+                raw_content = message.get("content")
+                if not raw_content or not isinstance(raw_content, str) or not raw_content.strip():
+                    logger.error("%s API response choice contained empty content.", self.provider_name)
+                    raise AIParsingError(f"{self.provider_name} service returned an empty response.")
+
+                usage = data.get("usage", {})
+                logger.info(
+                    "%s API request completed in %.2fs. Model: %s, Finish reason: %s, Total tokens: %s",
+                    self.provider_name,
+                    elapsed,
+                    data.get("model", self.model),
+                    choices[0].get("finish_reason"),
+                    usage.get("total_tokens") if isinstance(usage, dict) else "N/A",
+                )
+
+                # Extract and sanitize keys
+                sanitized_dict = extract_and_parse_json(raw_content)
+
+                try:
+                    proposal = WorkflowProposal.model_validate(sanitized_dict)
+                except ValidationError as exc:
+                    logger.error(
+                        "Failed to validate %s output against WorkflowProposal: %s. Top-level keys: %s",
+                        self.provider_name,
+                        str(exc),
+                        list(sanitized_dict.keys()),
+                    )
+                    raise AIParsingError("Could not validate structured output from AI provider.") from exc
+
+                return proposal
+
+            if last_error:
+                raise last_error
+            raise AIProviderError(f"Failed to obtain a valid response from {self.provider_name} provider.")
         finally:
             if should_close_client:
                 client.close()
 
-        # Handle HTTP status codes
-        if response.status_code == 429:
-            logger.warning("NVIDIA API rate limit reached (HTTP 429).")
-            raise AIRateLimitError()
 
-        if response.status_code in (401, 403):
-            logger.error("NVIDIA API authentication failed (HTTP %s).", response.status_code)
-            raise AIProviderError("AI service authentication failed.", status_code=502)
-
-        if response.status_code in (408, 504):
-            logger.error("NVIDIA API gateway timeout (HTTP %s).", response.status_code)
-            raise AITimeoutError()
-
-        if response.is_error:
-            logger.error("NVIDIA API returned error status: %s", response.status_code)
-            err_detail = "AI service provider error."
-            try:
-                err_json = response.json()
-                if isinstance(err_json, dict) and "error" in err_json:
-                    err_obj = err_json["error"]
-                    if isinstance(err_obj, dict) and "message" in err_obj:
-                        err_detail = f"AI service provider error: {err_obj['message']}"
-                    elif isinstance(err_obj, str):
-                        err_detail = f"AI service provider error: {err_obj}"
-            except Exception:
-                pass
-            raise AIProviderError(err_detail, status_code=502)
-
-        # Parse JSON response body
-        try:
-            data = response.json()
-        except Exception as exc:
-            logger.error("NVIDIA API returned non-JSON payload: %s", type(exc).__name__)
-            raise AIParsingError("AI service returned an unreadable response.") from exc
-
-        choices = data.get("choices")
-        if not choices or not isinstance(choices, list):
-            logger.error("NVIDIA API response missing valid choices array.")
-            raise AIParsingError("AI service returned an unexpected response structure.")
-
-        message = choices[0].get("message", {})
-        raw_content = message.get("content")
-        if not raw_content or not isinstance(raw_content, str) or not raw_content.strip():
-            logger.error("NVIDIA API response choice contained empty content.")
-            raise AIParsingError("AI service returned an empty response.")
-
-        clean_json = extract_json_content(raw_content)
-
-        try:
-            proposal = WorkflowProposal.model_validate_json(clean_json)
-        except (ValidationError, json.JSONDecodeError) as exc:
-            logger.error("Failed to validate AI output against WorkflowProposal: %s", str(exc))
-            raise AIParsingError("Could not validate structured output from AI provider.") from exc
-
-        return proposal
-
-
-class WorkflowAIGenerator(NvidiaWorkflowGenerator):
+class GroqWorkflowGenerator(OpenAICompatibleWorkflowGenerator):
     """
-    Default workflow generator adhering to the AIWorkflowProvider interface.
+    Primary workflow generator using Groq's high-speed OpenAI-compatible API
+    with the openai/gpt-oss-120b model.
+    """
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model: str | None = None,
+        base_url: str | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        max_tokens: int | None = None,
+        client: httpx.Client | None = None,
+    ):
+        resolved_key = os.getenv("GROQ_API_KEY") if api_key is None else api_key
+        super().__init__(
+            api_key=resolved_key,
+            model=model or os.getenv("GROQ_MODEL") or GROQ_DEFAULT_MODEL,
+            base_url=base_url or os.getenv("GROQ_BASE_URL") or GROQ_DEFAULT_BASE_URL,
+            timeout=timeout if timeout is not None else GROQ_DEFAULT_TIMEOUT_SECONDS,
+            max_retries=max_retries if max_retries is not None else GROQ_DEFAULT_MAX_RETRIES,
+            max_tokens=max_tokens if max_tokens is not None else GROQ_DEFAULT_MAX_TOKENS,
+            client=client,
+            provider_name="Groq",
+            api_key_env_var="GROQ_API_KEY",
+        )
+
+
+class NvidiaWorkflowGenerator(OpenAICompatibleWorkflowGenerator):
+    """
+    Secondary / optional workflow generator using NVIDIA's OpenAI-compatible NIM API.
+    """
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model: str | None = None,
+        base_url: str | None = None,
+        timeout: float | None = None,
+        max_retries: int | None = None,
+        max_tokens: int | None = None,
+        client: httpx.Client | None = None,
+    ):
+        resolved_key = os.getenv("NVIDIA_API_KEY") if api_key is None else api_key
+        super().__init__(
+            api_key=resolved_key,
+            model=model or os.getenv("NVIDIA_MODEL") or NVIDIA_DEFAULT_MODEL,
+            base_url=base_url or os.getenv("NVIDIA_BASE_URL") or NVIDIA_DEFAULT_BASE_URL,
+            timeout=timeout if timeout is not None else NVIDIA_DEFAULT_TIMEOUT_SECONDS,
+            max_retries=max_retries if max_retries is not None else NVIDIA_DEFAULT_MAX_RETRIES,
+            max_tokens=max_tokens if max_tokens is not None else NVIDIA_DEFAULT_MAX_TOKENS,
+            client=client,
+            provider_name="NVIDIA",
+            api_key_env_var="NVIDIA_API_KEY",
+        )
+
+
+class WorkflowAIGenerator(GroqWorkflowGenerator):
+    """
+    Default active workflow generator adhering to the AIWorkflowProvider interface.
+    Defaults to GroqWorkflowGenerator.
     Preserved for backward compatibility across existing routes and dependencies.
     """
     pass
 
 
-def get_ai_generator() -> WorkflowAIGenerator:
-    """FastAPI dependency providing the active AI generator instance."""
-    return WorkflowAIGenerator()
+def get_ai_generator() -> AIWorkflowProvider:
+    """
+    FastAPI dependency providing the active AI generator instance based on
+    the AI_PROVIDER environment variable ('groq' or 'nvidia'). Defaults to Groq.
+    """
+    provider = os.getenv("AI_PROVIDER", "groq").lower().strip()
+    if provider == "nvidia":
+        return NvidiaWorkflowGenerator()
+    return GroqWorkflowGenerator()
