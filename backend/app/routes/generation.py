@@ -1,13 +1,20 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.core.auth import get_current_user
+from app.core.config import RATE_LIMIT_GENERATE
+from app.core.rate_limiter import limiter
 from app.models.user import User
 from app.schemas.generation import (
     ScheduledTaskItem,
     WorkflowGenerateRequest,
     WorkflowGenerationResponse,
 )
-from app.services.ai_generator import AIServiceError, WorkflowAIGenerator, get_ai_generator
+from app.services.ai_generator import (
+    AIServiceError,
+    AIWorkflowProvider,
+    WorkflowAIGenerator,
+    get_ai_generator,
+)
 from app.services.proposal_validator import ProposalValidationError, validate_proposal
 from app.services.scheduler import calculate_schedule
 
@@ -28,14 +35,16 @@ router = APIRouter(
         "This endpoint generates a proposal for user review and does NOT persist it to the database."
     ),
 )
+@limiter.limit(RATE_LIMIT_GENERATE)
 def generate_workflow(
-    request: WorkflowGenerateRequest,
-    ai_generator: WorkflowAIGenerator = Depends(get_ai_generator),
+    request: Request,
+    payload: WorkflowGenerateRequest,
+    ai_generator: AIWorkflowProvider = Depends(get_ai_generator),
     current_user: User = Depends(get_current_user),
 ) -> WorkflowGenerationResponse:
     # 1. Generate structured proposal via AI service
     try:
-        raw_proposal = ai_generator.generate_proposal(request)
+        raw_proposal = ai_generator.generate_proposal(payload)
     except AIServiceError as exc:
         raise HTTPException(
             status_code=exc.status_code,
@@ -94,14 +103,14 @@ def generate_workflow(
 
     # 5. Evaluate deadline feasibility
     deadline_warning = None
-    if request.deadline_days is not None:
-        hours_per_day = request.hours_per_day if request.hours_per_day is not None else 8.0
-        available_hours = request.deadline_days * hours_per_day
+    if payload.deadline_days is not None:
+        hours_per_day = payload.hours_per_day if payload.hours_per_day is not None else 8.0
+        available_hours = payload.deadline_days * hours_per_day
 
         if total_duration > available_hours:
             deadline_warning = (
                 f"Estimated schedule duration ({total_duration:.1f} hours) exceeds available planning time "
-                f"({available_hours:.1f} hours, calculated as {request.deadline_days} days × {hours_per_day:.1f} hours/day). "
+                f"({available_hours:.1f} hours, calculated as {payload.deadline_days} days × {hours_per_day:.1f} hours/day). "
                 f"Consider extending the deadline, increasing daily hours, or reducing task scope."
             )
 

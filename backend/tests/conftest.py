@@ -10,6 +10,7 @@ os.environ["JWT_SECRET_KEY"] = "test-secret-key-for-flowpilot-jwt-tests-12345678
 os.environ["JWT_ALGORITHM"] = "HS256"
 
 from app.core.auth import get_current_user
+from app.core.rate_limiter import limiter
 from app.core.security import get_password_hash
 from app.db.base import Base
 from app.db.session import get_db
@@ -17,6 +18,19 @@ from app.main import app
 from app.models.task import Task
 from app.models.user import User
 from app.models.workflow import Workflow
+
+
+@pytest.fixture(autouse=True)
+def isolate_rate_limiter():
+    """Ensure rate-limiter state is isolated across test executions and does not contaminate tests."""
+    was_enabled = limiter.enabled
+    limiter.enabled = False
+    limiter.reset()
+    try:
+        yield
+    finally:
+        limiter.reset()
+        limiter.enabled = was_enabled
 
 
 @event.listens_for(Engine, "connect")

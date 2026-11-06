@@ -1,5 +1,5 @@
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Any, Literal
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.task import TaskPriority
 
@@ -9,7 +9,7 @@ ExperienceLevel = Literal["beginner", "intermediate", "advanced"]
 class WorkflowGenerateRequest(BaseModel):
     goal: str = Field(
         min_length=3,
-        max_length=500,
+        max_length=5000,
         description="The primary objective or outcome to achieve.",
         examples=["Build and deploy a portfolio website"],
     )
@@ -44,6 +44,10 @@ class WorkflowGenerateRequest(BaseModel):
         cleaned = v.strip()
         if not cleaned:
             raise ValueError("Goal cannot be empty or whitespace-only.")
+        if len(cleaned) < 3:
+            raise ValueError("Goal must be at least 3 characters long.")
+        if len(cleaned) > 5000:
+            raise ValueError("Goal cannot exceed 5,000 characters.")
         return cleaned
 
 
@@ -82,6 +86,22 @@ class GeneratedTaskProposal(BaseModel):
         examples=[[]],
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_keys(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            normalized = {}
+            for k, v in data.items():
+                if isinstance(k, str):
+                    clean_k = k.strip()
+                    while clean_k.endswith(":"):
+                        clean_k = clean_k[:-1].strip()
+                    normalized[clean_k] = v
+                else:
+                    normalized[k] = v
+            return normalized
+        return data
+
     @field_validator("title")
     @classmethod
     def validate_title(cls, v: str) -> str:
@@ -109,6 +129,22 @@ class WorkflowProposal(BaseModel):
         max_length=30,
         description="List of generated tasks with references and dependencies.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_keys(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            normalized = {}
+            for k, v in data.items():
+                if isinstance(k, str):
+                    clean_k = k.strip()
+                    while clean_k.endswith(":"):
+                        clean_k = clean_k[:-1].strip()
+                    normalized[clean_k] = v
+                else:
+                    normalized[k] = v
+            return normalized
+        return data
 
     @field_validator("title")
     @classmethod

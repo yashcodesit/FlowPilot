@@ -18,6 +18,7 @@ from app.services.ai_generator import (
     AIServiceNotConfiguredError,
     AITimeoutError,
     AIWorkflowProvider,
+    GroqWorkflowGenerator,
     NvidiaWorkflowGenerator,
     WorkflowAIGenerator,
     get_ai_generator,
@@ -112,7 +113,7 @@ def test_valid_request_schema(client, valid_proposal):
 
 
 def test_empty_goal_rejection(client):
-    """2. Test that empty or whitespace-only goal is rejected with 422."""
+    """2. Test that empty, whitespace-only, or too short (<3 chars) goal is rejected with 422."""
     # Empty string
     r1 = client.post("/workflows/generate", json={"goal": ""})
     assert r1.status_code == 422
@@ -120,6 +121,40 @@ def test_empty_goal_rejection(client):
     # Whitespace only
     r2 = client.post("/workflows/generate", json={"goal": "   \n\t  "})
     assert r2.status_code == 422
+
+    # Too short (< 3 chars)
+    r3 = client.post("/workflows/generate", json={"goal": "ab"})
+    assert r3.status_code == 422
+
+
+def test_goal_exactly_5000_characters_accepted(client, valid_proposal):
+    """Test that a goal containing exactly 5,000 characters is accepted with 200 OK."""
+    fake_generator = FakeAIGenerator(proposal=valid_proposal)
+    app.dependency_overrides[get_ai_generator] = lambda: fake_generator
+
+    goal_5000 = "Goal: " + "a" * (5000 - 6)
+    assert len(goal_5000) == 5000
+
+    response = client.post(
+        "/workflows/generate",
+        json={"goal": goal_5000, "experience_level": "intermediate"},
+    )
+    assert response.status_code == 200
+    assert response.json()["proposal"]["title"] == "Portfolio Website Launch"
+
+
+def test_goal_exceeding_5000_characters_rejected(client):
+    """Test that a goal exceeding 5,000 characters (e.g. 5,001 chars) is rejected with 422."""
+    goal_5001 = "Goal: " + "a" * (5001 - 6)
+    assert len(goal_5001) == 5001
+
+    response = client.post(
+        "/workflows/generate",
+        json={"goal": goal_5001, "experience_level": "intermediate"},
+    )
+    assert response.status_code == 422
+    errors = response.json().get("detail", [])
+    assert any("5000" in str(err) or "5,000" in str(err) for err in errors) or "goal" in str(errors).lower()
 
 
 def test_invalid_deadline_rejection(client):
@@ -697,4 +732,366 @@ def test_nvidia_generator_service_boundary():
     assert issubclass(WorkflowAIGenerator, AIWorkflowProvider)
     gen = WorkflowAIGenerator(api_key="test-key")
     assert isinstance(gen, AIWorkflowProvider)
+
+
+# ============================================================================
+# 7. Regression Tests for Malformed Keys, Code Fences, Retries, and Timeouts
+# ============================================================================
+
+def test_nvidia_generator_malformed_title_keys():
+    """
+    Regression Test: Verify that harmless malformed keys such as 'title: ',
+    'ref: ', ' estimated_hours ', etc. are safely normalized and validated.
+    """
+    def handler(request: httpx.Request) -> httpx.Response:
+        content = (
+            '{\n'
+            '  "title: ": "E-Commerce Store Launch",\n'
+            '  "description": "Store plan",\n'
+            '  "tasks": [\n'
+            '    {\n'
+            '      "ref: ": "T1",\n'
+            '      "title: ": "Setup Shopify Store",\n'
+            '      "description": "Configure domain and payment gateway",\n'
+            '      "priority": "high",\n'
+            '      " estimated_hours ": 4.0,\n'
+            '      "depends_on": []\n'
+            '    },\n'
+            '    {\n'
+            '      "ref": "T2",\n'
+            '      "title: ": "Add Products",\n'
+            '      "priority": "medium",\n'
+            '      "estimated_hours": 3.0,\n'
+            '      "depends_on": ["T1"]\n'
+            '    }\n'
+            '  ]\n'
+            '}'
+        )
+        return httpx.Response(
+            status_code=200,
+            json={"choices": [{"message": {"role": "assistant", "content": content}}]},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client, max_retries=0)
+
+    proposal = generator.generate_proposal(WorkflowGenerateRequest(goal="Launch an online store"))
+    assert proposal.title == "E-Commerce Store Launch"
+    assert len(proposal.tasks) == 2
+    assert proposal.tasks[0].ref == "T1"
+    assert proposal.tasks[0].title == "Setup Shopify Store"
+    assert proposal.tasks[0].estimated_hours == 4.0
+    assert proposal.tasks[1].title == "Add Products"
+
+
+def test_nvidia_generator_missing_required_field_rejected():
+    """
+    Regression Test: Verify that truly missing required fields (e.g. task without title)
+    are NOT silently fabricated and correctly raise AIParsingError via Pydantic authority.
+    """
+    def handler(request: httpx.Request) -> httpx.Response:
+        content = (
+            '{\n'
+            '  "title": "Valid Title",\n'
+            '  "tasks": [\n'
+            '    {\n'
+            '      "ref": "T1",\n'
+            '      "priority": "medium",\n'
+            '      "estimated_hours": 2.0\n'
+            '    }\n'
+            '  ]\n'
+            '}'
+        )
+        return httpx.Response(
+            status_code=200,
+            json={"choices": [{"message": {"role": "assistant", "content": content}}]},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client, max_retries=0)
+
+    with pytest.raises(AIParsingError):
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+
+def test_nvidia_generator_retry_success():
+    """
+    Verify that transient server errors (HTTP 502) trigger retry and succeed
+    when subsequent attempt succeeds.
+    """
+    call_count = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return httpx.Response(status_code=502, text="Bad Gateway")
+        return httpx.Response(
+            status_code=200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": (
+                                '{"title": "Retry Succeeded", "tasks": ['
+                                '{"ref": "T1", "title": "First Step", "priority": "low", "estimated_hours": 1.0, "depends_on": []}'
+                                ']}'
+                            ),
+                        }
+                    }
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client, max_retries=2)
+
+    proposal = generator.generate_proposal(WorkflowGenerateRequest(goal="Test retry logic"))
+    assert proposal.title == "Retry Succeeded"
+    assert call_count == 2
+
+
+def test_nvidia_generator_retry_exhaustion_timeout():
+    """
+    Verify that timeout retry exhaustion raises AITimeoutError after max_retries attempts.
+    """
+    call_count = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        raise httpx.ReadTimeout("Read timed out")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = NvidiaWorkflowGenerator(api_key="test-key", client=client, max_retries=2)
+
+    with pytest.raises(AITimeoutError):
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Test retry exhaustion"))
+
+    assert call_count == 3  # Initial + 2 retries
+
+
+def test_extract_and_parse_json_harmless_formatting():
+    """Verify that extract_and_parse_json handles markdown wrappers, conversational text, and trailing commas."""
+    from app.services.ai_generator import extract_and_parse_json
+
+    # 1. Conversational text with markdown code fences and trailing colons
+    raw = (
+        "Here is the project proposal you requested:\n\n"
+        "```json\n"
+        "{\n"
+        '  "title: ": "Automated Pipeline",\n'
+        '  "tasks": [\n'
+        '    {"ref:": "T1", "title :": "Build step", "estimated_hours": 2.0, "depends_on": []},\n'
+        '    {"ref": "T2", "title": "Deploy step", "estimated_hours": 1.5, "depends_on": ["T1"],},\n'  # Trailing comma
+        '  ],\n'  # Trailing comma
+        "}\n"
+        "```\n\n"
+        "Hope this helps with your deployment!"
+    )
+    result = extract_and_parse_json(raw)
+    assert result["title"] == "Automated Pipeline"
+    assert len(result["tasks"]) == 2
+    assert result["tasks"][0]["ref"] == "T1"
+    assert result["tasks"][0]["title"] == "Build step"
+    assert result["tasks"][1]["ref"] == "T2"
+    assert result["tasks"][1]["title"] == "Deploy step"
+
+
+# ============================================================================
+# Groq Provider Regression Tests (Phase 6)
+# ============================================================================
+
+def test_groq_generator_successful_generation():
+    """Verify Groq generator parses structured JSON into a valid WorkflowProposal."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "/chat/completions" in str(request.url)
+        content = (
+            '{\n'
+            '  "title": "Groq Automated Workflow",\n'
+            '  "description": "Generated with openai/gpt-oss-120b",\n'
+            '  "tasks": [\n'
+            '    {\n'
+            '      "ref": "T1",\n'
+            '      "title": "Scaffold Project",\n'
+            '      "description": "Initialize codebase",\n'
+            '      "priority": "high",\n'
+            '      "estimated_hours": 3.0,\n'
+            '      "depends_on": []\n'
+            '    },\n'
+            '    {\n'
+            '      "ref": "T2",\n'
+            '      "title": "Setup CI/CD",\n'
+            '      "description": "Configure GitHub Actions",\n'
+            '      "priority": "medium",\n'
+            '      "estimated_hours": 2.0,\n'
+            '      "depends_on": ["T1"]\n'
+            '    }\n'
+            '  ]\n'
+            '}'
+        )
+        return httpx.Response(
+            status_code=200,
+            json={
+                "model": "openai/gpt-oss-120b",
+                "choices": [
+                    {
+                        "message": {"role": "assistant", "content": content},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 80, "total_tokens": 180},
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = GroqWorkflowGenerator(api_key="gsk-test-key", client=client)
+
+    proposal = generator.generate_proposal(WorkflowGenerateRequest(goal="Scaffold and deploy app"))
+    assert proposal.title == "Groq Automated Workflow"
+    assert len(proposal.tasks) == 2
+    assert proposal.tasks[0].ref == "T1"
+    assert proposal.tasks[1].depends_on == ["T1"]
+
+
+def test_groq_generator_missing_task_title():
+    """Verify Groq generator raises AIParsingError when a task title is omitted."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        content = (
+            '{\n'
+            '  "title": "Invalid Proposal",\n'
+            '  "tasks": [\n'
+            '    {\n'
+            '      "ref": "T1",\n'
+            '      "priority": "low",\n'
+            '      "estimated_hours": 1.0\n'
+            '    }\n'
+            '  ]\n'
+            '}'
+        )
+        return httpx.Response(
+            status_code=200,
+            json={"choices": [{"message": {"role": "assistant", "content": content}}]},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = GroqWorkflowGenerator(api_key="gsk-test-key", client=client, max_retries=0)
+
+    with pytest.raises(AIParsingError):
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Missing title goal"))
+
+
+def test_groq_generator_invalid_priority():
+    """Verify Groq generator raises AIParsingError when task priority is invalid."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        content = (
+            '{\n'
+            '  "title": "Invalid Priority Proposal",\n'
+            '  "tasks": [\n'
+            '    {\n'
+            '      "ref": "T1",\n'
+            '      "title": "Invalid Priority Task",\n'
+            '      "priority": "super-urgent-max",\n'
+            '      "estimated_hours": 2.0\n'
+            '    }\n'
+            '  ]\n'
+            '}'
+        )
+        return httpx.Response(
+            status_code=200,
+            json={"choices": [{"message": {"role": "assistant", "content": content}}]},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = GroqWorkflowGenerator(api_key="gsk-test-key", client=client, max_retries=0)
+
+    with pytest.raises(AIParsingError):
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Invalid priority goal"))
+
+
+def test_groq_generator_empty_response():
+    """Verify Groq generator raises AIParsingError when choice content is empty."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=200,
+            json={"choices": [{"message": {"role": "assistant", "content": "   "}}]},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = GroqWorkflowGenerator(api_key="gsk-test-key", client=client, max_retries=0)
+
+    with pytest.raises(AIParsingError) as exc_info:
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Empty goal"))
+    assert "empty response" in str(exc_info.value).lower()
+
+
+def test_groq_generator_timeout():
+    """Verify Groq generator raises AITimeoutError when read timeout occurs."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("Groq read timed out")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = GroqWorkflowGenerator(api_key="gsk-test-key", client=client, max_retries=1)
+
+    with pytest.raises(AITimeoutError):
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Timeout goal"))
+
+
+def test_groq_generator_rate_limiting():
+    """Verify Groq generator raises AIRateLimitError on HTTP 429."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=429,
+            json={"error": {"message": "Rate limit exceeded: TPM limit reached"}},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = GroqWorkflowGenerator(api_key="gsk-test-key", client=client, max_retries=0)
+
+    with pytest.raises(AIRateLimitError):
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Rate limit goal"))
+
+
+def test_groq_generator_invalid_api_key():
+    """Verify Groq generator raises AIProviderError on HTTP 401."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=401,
+            json={"error": {"message": "Invalid API Key"}},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = GroqWorkflowGenerator(api_key="invalid-key", client=client, max_retries=0)
+
+    with pytest.raises(AIProviderError) as exc_info:
+        generator.generate_proposal(WorkflowGenerateRequest(goal="Auth goal"))
+    assert exc_info.value.status_code == 502
+    assert "authentication failed" in str(exc_info.value).lower()
+
+
+def test_groq_generator_unconfigured_api_key():
+    """Verify Groq generator raises AIServiceNotConfiguredError when api_key is missing."""
+    generator = GroqWorkflowGenerator(api_key="", client=httpx.Client())
+    with pytest.raises(AIServiceNotConfiguredError) as exc_info:
+        generator.generate_proposal(WorkflowGenerateRequest(goal="No key goal"))
+    assert exc_info.value.status_code == 503
+    assert "GROQ_API_KEY" in str(exc_info.value)
+
+
+def test_groq_generator_provider_failure():
+    """Verify Groq generator raises AIProviderError on unretryable 500 error."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=500,
+            json={"error": {"message": "Internal Groq Error"}},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    generator = GroqWorkflowGenerator(api_key="gsk-test-key", client=client, max_retries=0)
+
+    with pytest.raises(AIProviderError) as exc_info:
+        generator.generate_proposal(WorkflowGenerateRequest(goal="500 goal"))
+    assert exc_info.value.status_code == 502
+
 

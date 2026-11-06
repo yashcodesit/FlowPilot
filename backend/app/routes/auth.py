@@ -1,9 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
+from app.core.config import RATE_LIMIT_LOGIN, RATE_LIMIT_REGISTER
+from app.core.rate_limiter import limiter
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db.session import get_db
 from app.models.user import User
@@ -19,7 +21,9 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
     summary="Register a new user account",
     description="Register with an email address and strong password. Email addresses are normalized.",
 )
+@limiter.limit(RATE_LIMIT_REGISTER)
 def register(
+    request: Request,
     user_data: UserRegister,
     db: Session = Depends(get_db),
 ) -> User:
@@ -64,7 +68,9 @@ def register(
     summary="Authenticate and obtain JWT access token",
     description="Authenticate with registered credentials. Emits a generic error message to prevent user enumeration.",
 )
+@limiter.limit(RATE_LIMIT_LOGIN)
 def login(
+    request: Request,
     credentials: UserLogin,
     db: Session = Depends(get_db),
 ) -> TokenResponse:

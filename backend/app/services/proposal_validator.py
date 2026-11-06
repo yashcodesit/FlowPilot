@@ -56,6 +56,7 @@ def validate_proposal(proposal: WorkflowProposal) -> WorkflowProposal:
     # 2. Build graph and check dependencies
     graph = nx.DiGraph()
     graph.add_nodes_from(seen_refs)
+    total_dependencies = 0
 
     for task in proposal.tasks:
         # Validate task duration
@@ -74,6 +75,11 @@ def validate_proposal(proposal: WorkflowProposal) -> WorkflowProposal:
         if not task.title or not task.title.strip():
             raise ProposalValidationError(
                 f"Task '{task.ref}' title cannot be empty or whitespace-only."
+            )
+
+        if len(task.depends_on) > 30:
+            raise ProposalValidationError(
+                f"Task '{task.ref}' has too many dependencies ({len(task.depends_on)}). Maximum allowed is 30."
             )
 
         # Normalize and validate dependencies
@@ -104,6 +110,12 @@ def validate_proposal(proposal: WorkflowProposal) -> WorkflowProposal:
             graph.add_edge(clean_dep, task.ref)
 
         task.depends_on = normalized_deps
+        total_dependencies += len(normalized_deps)
+
+    if total_dependencies > 200:
+        raise ProposalValidationError(
+            f"Proposal contains too many total dependencies ({total_dependencies}). Maximum allowed is 200."
+        )
 
     # 3. Check for cycles using NetworkX
     try:

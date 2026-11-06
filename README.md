@@ -1,0 +1,480 @@
+# FlowPilot 🚀
+
+> **AI-powered workflow planning and management platform.**
+> Describe your project goal → FlowPilot's AI decomposes it into an ordered, dependency-aware DAG of tasks with time estimates — ready to review, edit, and persist in one click.
+
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Architecture](#architecture)
+- [Tech Stack](#tech-stack)
+- [What We've Built](#whats-been-implemented)
+  - [Backend](#backend)
+  - [Frontend](#frontend)
+- [Project Structure](#project-structure)
+- [API Reference](#api-reference)
+- [Getting Started](#getting-started)
+- [Environment Variables](#environment-variables)
+
+---
+
+## Overview
+
+FlowPilot converts unstructured project briefs into validated, dependency-ordered workflow plans using AI. The core loop is:
+
+1. **Describe** your goal (plain English prompt)
+2. **AI generates** a structured task plan with priorities, duration estimates, and dependency edges
+3. **Human reviews and edits** the proposal — add/delete tasks, toggle dependencies
+4. **Visualize** the DAG and earliest-start schedule timeline
+5. **Approve & commit** — atomically persists to PostgreSQL and navigates to the live workflow
+
+---
+
+## Architecture
+
+```
+┌─────────────────────┐        REST API        ┌──────────────────────────┐
+│   React Frontend    │ ◄─────────────────────► │   FastAPI Backend         │
+│   (Vite + TS)       │                         │   (Python 3.13)          │
+└─────────────────────┘                         └────────────┬─────────────┘
+                                                             │
+                                          ┌──────────────────┼──────────────────┐
+                                          │                  │                  │
+                                   PostgreSQL          NVIDIA API          NetworkX
+                                   (SQLAlchemy         (AI Generation)     (DAG / Scheduling)
+                                    + Alembic)
+```
+
+---
+
+## Tech Stack
+
+### Backend
+| Layer | Technology |
+|---|---|
+| Framework | FastAPI 0.143 |
+| Language | Python 3.13 |
+| ORM | SQLAlchemy 2.1 (mapped columns) |
+| DB Migrations | Alembic |
+| Database | PostgreSQL (via psycopg 3) |
+| Auth | JWT (python-jose) + Argon2id passwords (pwdlib) |
+| AI Provider | NVIDIA NIM API (OpenAI-compatible, minimax-m3.1-flash) |
+| Graph Engine | NetworkX (DAG validation + topological scheduling) |
+| Rate Limiting | SlowAPI |
+| HTTP Client | httpx |
+| Testing | pytest |
+
+### Frontend
+| Layer | Technology |
+|---|---|
+| Framework | React 19 + TypeScript |
+| Build Tool | Vite 8 |
+| Routing | React Router 7 |
+| HTTP Client | Axios |
+| Icons | Lucide React |
+| Testing | Vitest + Testing Library |
+| Linting | oxlint |
+
+---
+
+## What's Been Implemented
+
+### Backend
+
+#### ✅ Database Layer (`backend/app/db/`, `backend/app/models/`)
+
+- **SQLAlchemy base** with declarative mapped columns
+- **Alembic** migration environment wired to `DATABASE_URL`
+- **Models:**
+  - `User` — id, email (unique, indexed), hashed_password (Argon2id), is_active, created_at; one-to-many with Workflow (cascade delete)
+  - `Workflow` — id, user_id (FK → users, cascade), title, description, status (`draft`/`active`/`completed`), created_at
+  - `Task` — id, workflow_id (FK → workflows, cascade), title, description, status (`pending`/`in_progress`/`completed`), priority (`low`/`medium`/`high`/`urgent`), estimated_hours, due_at, created_at
+  - `TaskDependency` — junction table recording prerequisite (depends_on_task_id → task_id) edges
+
+#### ✅ Security & Auth (`backend/app/core/security.py`, `auth.py`)
+
+- **Argon2id** password hashing via `pwdlib`
+- **JWT access tokens** signed with HS256 (configurable secret + expiry)
+- `get_current_user` dependency extracts and verifies Bearer token on every protected route
+- Generic `401` error on login to prevent user enumeration
+- Inactive account check returning `403`
+
+#### ✅ Authentication Routes (`/auth`)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/auth/register` | Register new user; returns `UserResponse` (201) |
+| `POST` | `/auth/login` | Authenticate → JWT `TokenResponse` (200) |
+| `GET` | `/auth/me` | Get current user profile (protected) |
+
+#### ✅ Workflow CRUD Routes (`/workflows`)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/workflows` | List authenticated user's workflows (paginated) |
+| `POST` | `/workflows` | Create a workflow manually |
+| `GET` | `/workflows/{id}` | Get a single workflow by ID |
+| `PATCH` | `/workflows/{id}` | Partial update (title, description, status) |
+| `DELETE` | `/workflows/{id}` | Delete workflow + cascade tasks |
+
+#### ✅ Task CRUD Routes (`/tasks`)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/workflows/{wf_id}/tasks` | List tasks for a workflow (paginated) |
+| `POST` | `/workflows/{wf_id}/tasks` | Create a task manually |
+| `GET` | `/tasks/{id}` | Get a single task |
+| `PATCH` | `/tasks/{id}` | Partial update (title, status, priority, etc.) |
+| `DELETE` | `/tasks/{id}` | Delete a task |
+
+#### ✅ Dependency Routes (`/dependencies`)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/workflows/{wf_id}/dependencies` | List all dependency edges for a workflow |
+| `POST` | `/workflows/{wf_id}/dependencies` | Add a prerequisite edge between two tasks |
+| `DELETE` | `/dependencies/{id}` | Remove a dependency edge |
+
+#### ✅ Scheduling Route (`/workflows/{id}/schedule`)
+
+- `GET` endpoint computes the **earliest-start schedule** for a workflow
+- Uses **NetworkX topological sort** on the task dependency DAG
+- Returns per-task `earliest_start_hour`, `earliest_finish_hour`, and `total_duration_hours`
+- Validates: unique IDs, non-negative durations, valid dependency references, no self-dependencies, no cycles
+
+#### ✅ AI Generation Route (`/generate`)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/generate` | Generate a workflow proposal from a text goal |
+| `POST` | `/generate/commit` | Validate + atomically persist an approved proposal |
+
+#### ✅ AI Generator Service (`backend/app/services/ai_generator.py`)
+
+- Abstract `AIWorkflowProvider` interface for swappable providers
+- `NvidiaWorkflowGenerator` calls **NVIDIA NIM Chat Completions API** (OpenAI-compatible)
+- Structured system prompt forces JSON output with task refs, priorities, durations, and dependency edges
+- User prompt carries: goal, experience level, deadline days, hours/day, additional context
+- JSON extraction handles markdown code-fence-wrapped responses
+- Pydantic `WorkflowProposal` model validation of AI output
+- Full error taxonomy: `AIServiceNotConfiguredError`, `AIRateLimitError`, `AITimeoutError`, `AIProviderError`, `AIParsingError`
+
+#### ✅ Proposal Validator (`backend/app/services/proposal_validator.py`)
+
+- Task count: 1–30 tasks max
+- Unique task `ref` values (e.g. T1, T2…)
+- Non-empty task titles
+- Positive estimated durations (≤ 10,000 h)
+- Valid dependency references (no unknown refs)
+- No self-dependencies
+- Max 30 dependencies per task; max 200 total
+- **Cycle detection** via NetworkX `find_cycle`
+
+#### ✅ Proposal Committer (`backend/app/services/proposal_committer.py`)
+
+- Validates proposal before touching the database
+- Creates `Workflow`, all `Task` rows, and all `TaskDependency` edges in a **single transaction** (flush → commit)
+- Maps temporary proposal refs (T1, T2…) → actual database primary key IDs
+- Re-runs scheduler with database IDs after commit
+- Full rollback on any error (no orphaned records)
+- Returns full `WorkflowProposalCommitResponse` with schedule embedded
+
+#### ✅ Security Middleware
+
+- **`RequestSizeLimitMiddleware`** — ASGI middleware rejecting payloads > configured byte limit (HTTP 413)
+- **SlowAPI rate limiting** — per-IP limits on `/auth/register` and `/auth/login`
+- **CORS** — explicit environment-driven allowlist (never wildcard with credentials)
+- **Global exception handler** — prevents leaking server internals (generic 500 response with structured logging)
+
+#### ✅ Health Checks
+
+| Endpoint | Description |
+|---|---|
+| `GET /` | Root liveness ping |
+| `GET /health` | Service health status |
+| `GET /health/db` | Database connectivity check (`SELECT 1`) |
+
+---
+
+### Frontend
+
+#### ✅ Authentication (`src/context/AuthContext.tsx`, `src/pages/`)
+
+- `AuthContext` with `useAuth()` hook managing JWT token in `localStorage`
+- Auto-restore session on page load
+- `ProtectedRoute` wrapper redirecting unauthenticated users to `/login`
+- **LoginPage** — email/password form, JWT token exchange
+- **RegisterPage** — registration form with validation
+
+#### ✅ Dashboard Page (`src/pages/DashboardPage.tsx`)
+
+- Lists all user's workflows in a responsive card grid
+- Concurrently fetches task counts per workflow and computes **real progress %**
+- Animated progress bar per workflow card (gradient → green at 100%)
+- Workflow status badge, creation date, and "View Details →" link
+- Empty state with CTA to create first workflow
+- Refresh button
+
+#### ✅ AI Workflow Builder Page (`src/pages/WorkflowBuilderPage.tsx`)
+
+**Step 1 — Prompt Form:**
+- Large goal textarea with example prompt chips (one-click fill)
+- Optional planning constraints: target deadline (days), available hours/day, familiarity level (beginner / intermediate / advanced)
+- Optional free-text additional constraints field
+- Submits to `/generate` and enters review stage
+
+**Step 2 — Human Review & Edit:**
+- Editable workflow title and description
+- **Live DAG visualizer** (canvas-based, pan & zoom)
+- **Earliest-Start Schedule Timeline** with deadline warning indicator
+- Editable task list: inline title, description, priority selector, duration input
+- **Prerequisite dependency toggle chips** per task (click to add/remove)
+- Add task / delete task buttons
+- **"Approve & Commit Workflow"** → confirmation modal → `POST /generate/commit` → redirect to `/workflows/:id`
+- "Discard & Start Over" to reset
+
+#### ✅ Workflow Detail Page (`src/pages/WorkflowDetailPage.tsx`)
+
+- Loads workflow + tasks + dependency edges from API
+- Displays workflow metadata (title, description, status)
+- Task list with status/priority badges
+- Status update per task (pending → in_progress → completed)
+- Dependency graph visualization
+
+#### ✅ Common UI Components (`src/components/common/`)
+
+| Component | Description |
+|---|---|
+| `Button` | Variants: primary, secondary, outline, ghost; sizes; loading state; left/right icon slots |
+| `Card` | Base card container with optional `hoverable` prop |
+| `Badge` | Status and priority badges with color coding |
+| `Input` | Labeled input with hint text |
+| `Textarea` | Labeled textarea |
+| `Modal` | Portal-rendered modal with header, body, footer slots |
+| `Loader` | Centered spinner with optional message |
+| `EmptyState` | Empty screen with icon, title, description, action |
+| `ErrorAlert` | Dismissible inline error banner |
+
+#### ✅ Workflow-Specific Components (`src/components/workflow/`)
+
+| Component | Description |
+|---|---|
+| `DependencyGraph` | Canvas-based interactive DAG visualization; pan, zoom; color-coded by priority |
+| `ScheduleTimeline` | Gantt-style earliest-start timeline; deadline warning banner |
+| `TaskCard` | (Used in detail page) per-task card with status controls |
+
+#### ✅ API Layer (`src/api/`)
+
+| File | Endpoints covered |
+|---|---|
+| `client.ts` | Axios instance with `Authorization: Bearer` interceptor and 401 logout |
+| `auth.ts` | register, login, getMe |
+| `workflows.ts` | list, get, create, patch, delete |
+| `tasks.ts` | listByWorkflow, get, create, patch, delete |
+| `generation.ts` | generate (POST /generate) |
+| `proposals.ts` | commit (POST /generate/commit) |
+| `scheduling.ts` | getSchedule (GET /workflows/:id/schedule) |
+
+#### ✅ TypeScript Types (`src/types/`)
+
+- `auth.ts` — `UserResponse`, `TokenResponse`
+- `workflow.ts` — `Workflow`, `WorkflowStatus`
+- `task.ts` — `Task`, `TaskStatus`, `TaskPriority`
+- `proposal.ts` — `WorkflowGenerateRequest`, `WorkflowProposal`, `GeneratedTaskProposal`, `WorkflowGenerationResponse`
+- `schedule.ts` — `ScheduleItem`, `ScheduleResult`
+
+#### ✅ Frontend Tests (`src/test/`)
+
+- `auth.test.tsx` — Login and Register page rendering + form interaction
+- `dashboard.test.tsx` — Dashboard workflow loading and empty state
+- `workflow_builder.test.tsx` — Builder form validation and generation flow
+- `workflow_detail.test.tsx` — Detail page task status updates
+- `api_client.test.ts` — Axios client token injection and 401 handling
+
+---
+
+## Project Structure
+
+```
+FlowPilot/
+├── backend/
+│   ├── app/
+│   │   ├── core/
+│   │   │   ├── auth.py              # JWT Bearer dependency
+│   │   │   ├── config.py            # Settings (env vars)
+│   │   │   ├── middleware.py        # Request size limit middleware
+│   │   │   ├── rate_limiter.py      # SlowAPI limiter
+│   │   │   └── security.py          # Argon2id hashing, JWT sign/verify
+│   │   ├── db/
+│   │   │   ├── base.py              # SQLAlchemy declarative Base
+│   │   │   └── session.py           # DB session factory + get_db
+│   │   ├── models/
+│   │   │   ├── user.py
+│   │   │   ├── workflow.py
+│   │   │   ├── task.py
+│   │   │   └── task_dependency.py
+│   │   ├── routes/
+│   │   │   ├── auth.py              # /auth/*
+│   │   │   ├── workflows.py         # /workflows/*
+│   │   │   ├── tasks.py             # /tasks/*
+│   │   │   ├── dependencies.py      # /dependencies/*
+│   │   │   ├── scheduling.py        # /workflows/:id/schedule
+│   │   │   ├── generation.py        # /generate, /generate/commit
+│   │   │   └── dependencies.py      # Route-level auth dependency helpers
+│   │   ├── schemas/                 # Pydantic request/response schemas
+│   │   └── services/
+│   │       ├── ai_generator.py      # NVIDIA NIM integration
+│   │       ├── proposal_validator.py# DAG + structural validation
+│   │       ├── proposal_committer.py# Atomic DB persistence
+│   │       └── scheduler.py         # Earliest-start topological scheduler
+│   ├── migrations/                  # Alembic migration scripts
+│   ├── requirements.txt
+│   └── alembic.ini
+│
+└── frontend/
+    ├── src/
+    │   ├── api/                     # Axios API client modules
+    │   ├── components/
+    │   │   ├── common/              # Shared UI components
+    │   │   ├── layout/              # AppLayout, Navbar, ProtectedRoute
+    │   │   └── workflow/            # DAG graph, timeline, task cards
+    │   ├── context/
+    │   │   └── AuthContext.tsx
+    │   ├── pages/
+    │   │   ├── LoginPage.tsx
+    │   │   ├── RegisterPage.tsx
+    │   │   ├── DashboardPage.tsx
+    │   │   ├── WorkflowBuilderPage.tsx
+    │   │   ├── WorkflowDetailPage.tsx
+    │   │   └── NotFoundPage.tsx
+    │   ├── types/                   # TypeScript interfaces
+    │   └── test/                    # Vitest test files
+    ├── package.json
+    └── vite.config.ts
+```
+
+---
+
+## API Reference
+
+### Base URL
+```
+http://localhost:8000
+```
+
+### Authentication
+All protected endpoints require:
+```
+Authorization: Bearer <jwt_token>
+```
+
+### Key Endpoints
+
+```
+POST   /auth/register
+POST   /auth/login
+GET    /auth/me
+
+GET    /workflows
+POST   /workflows
+GET    /workflows/{id}
+PATCH  /workflows/{id}
+DELETE /workflows/{id}
+
+GET    /workflows/{id}/tasks
+POST   /workflows/{id}/tasks
+GET    /tasks/{id}
+PATCH  /tasks/{id}
+DELETE /tasks/{id}
+
+GET    /workflows/{id}/dependencies
+POST   /workflows/{id}/dependencies
+DELETE /dependencies/{id}
+
+GET    /workflows/{id}/schedule
+
+POST   /generate
+POST   /generate/commit
+
+GET    /health
+GET    /health/db
+```
+
+Interactive docs available at: `http://localhost:8000/docs`
+
+---
+
+## Getting Started
+
+### Backend
+
+```bash
+cd backend
+
+# Create virtual environment
+python -m venv .venv
+.venv\Scripts\activate        # Windows
+source .venv/bin/activate     # Linux/macOS
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Configure environment
+cp .env.example .env
+# Edit .env with your DATABASE_URL, JWT_SECRET_KEY, NVIDIA_API_KEY
+
+# Run migrations
+alembic upgrade head
+
+# Start dev server
+uvicorn app.main:app --reload
+```
+
+### Frontend
+
+```bash
+cd frontend
+
+# Install dependencies
+npm install
+
+# Configure environment
+# Create .env with:
+# VITE_API_BASE_URL=http://localhost:8000
+
+# Start dev server
+npm run dev
+
+# Run tests
+npm run test
+
+# Build for production
+npm run build
+```
+
+---
+
+## Environment Variables
+
+### Backend (`.env`)
+
+| Variable | Description | Default |
+|---|---|---|
+| `DATABASE_URL` | PostgreSQL connection string | — |
+| `JWT_SECRET_KEY` | Secret for signing JWTs | — |
+| `JWT_ALGORITHM` | JWT signing algorithm | `HS256` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Token expiry | `60` |
+| `NVIDIA_API_KEY` | NVIDIA NIM API key | — |
+| `NVIDIA_MODEL` | Model name | `minimaxai/minimax-m3.1-flash` |
+| `NVIDIA_BASE_URL` | API base URL | `https://integrate.api.nvidia.com/v1` |
+| `CORS_ORIGINS` | Comma-separated allowed origins | `http://localhost:5173` |
+| `MAX_REQUEST_BODY_SIZE_BYTES` | Payload size limit | `1048576` (1 MB) |
+
+### Frontend (`.env`)
+
+| Variable | Description |
+|---|---|
+| `VITE_API_BASE_URL` | Backend API base URL |
+
