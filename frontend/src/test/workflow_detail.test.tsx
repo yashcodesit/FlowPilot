@@ -41,6 +41,34 @@ describe('WorkflowDetailPage', () => {
     vi.clearAllMocks();
   });
 
+  it('submits the default two-hour estimate through the task form', async () => {
+    vi.mocked(workflowsApi.getById).mockResolvedValue({
+      id: 55, user_id: 1, title: 'Plan', description: null, status: 'draft',
+      created_at: '2026-10-25T12:00:00Z',
+    });
+    vi.mocked(tasksApi.listByWorkflow).mockResolvedValue([]);
+    vi.mocked(schedulingApi.getSchedule).mockRejectedValue(new Error('Empty schedule'));
+    render(
+      <MemoryRouter initialEntries={['/workflows/55']}>
+        <Routes>
+          <Route path="/workflows/:workflowId" element={<WorkflowDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /add task/i }));
+    fireEvent.change(screen.getByLabelText('Task Title'), { target: { value: 'Review' } });
+    const duration = screen.getByRole('spinbutton', { name: /estimated duration/i });
+    expect(duration).toHaveValue(2);
+    expect(duration).toBeValid();
+    expect(duration).toHaveAttribute('max', '10000');
+    expect(duration).toHaveAttribute('step', 'any');
+    fireEvent.click(screen.getByRole('button', { name: 'Create Task' }));
+    await waitFor(() => expect(tasksApi.create).toHaveBeenCalledWith(
+      55, expect.objectContaining({ title: 'Review', estimated_hours: 2 }),
+    ));
+  });
+
   it('renders workflow details, tasks, and handles task status changes', async () => {
     vi.mocked(workflowsApi.getById).mockResolvedValue({
       id: 55,
