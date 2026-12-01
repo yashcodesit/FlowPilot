@@ -577,8 +577,8 @@ export const WorkflowDetailPage: React.FC = () => {
               label="Estimated Duration (Hours)"
               type="number"
               min={0.1}
-              max={1000}
-              step={0.5}
+              max={10000}
+              step="any"
               value={newTaskHours}
               onChange={(e) => setNewTaskHours(e.target.value === '' ? '' : Number(e.target.value))}
             />
