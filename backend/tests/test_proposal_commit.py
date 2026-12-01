@@ -460,3 +460,13 @@ def test_retrieve_committed_workflow_and_schedule_via_existing_endpoints(client,
     schedule_data = schedule_res.json()
     assert schedule_data["total_duration_hours"] == 24.0
     assert len(schedule_data["schedule"]) == 4
+
+
+def test_response_construction_failure_rolls_back(client, sample_proposal, db_session):
+    with patch("app.services.proposal_committer.WorkflowProposalCommitResponse",
+               side_effect=ValueError("invalid response")):
+        response = client.post("/workflows/proposals/commit", json=sample_proposal)
+
+    assert response.status_code == 500
+    for model in (Workflow, Task, TaskDependency):
+        assert db_session.scalar(select(model)) is None
