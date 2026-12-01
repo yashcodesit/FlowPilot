@@ -108,17 +108,6 @@ def commit_workflow_proposal(
         ]
         schedule_result = calculate_schedule(scheduler_input)
 
-        # 6. Commit transaction atomically
-        db.commit()
-
-        # Refresh instances to populate any server-generated defaults
-        db.refresh(workflow)
-        for task in ref_to_task.values():
-            db.refresh(task)
-        for dep in persisted_deps:
-            db.refresh(dep)
-
-        # 7. Construct response
         committed_tasks = [
             CommittedTaskResponse(
                 id=task.id,
@@ -157,7 +146,7 @@ def commit_workflow_proposal(
             for item in schedule_result["schedule"]
         ]
 
-        return WorkflowProposalCommitResponse(
+        response = WorkflowProposalCommitResponse(
             workflow_id=workflow.id,
             title=workflow.title,
             description=workflow.description,
@@ -170,6 +159,9 @@ def commit_workflow_proposal(
             total_duration_hours=schedule_result["total_duration_hours"],
             is_persisted=True,
         )
+
+        db.commit()
+        return response
 
     except ProposalValidationError:
         db.rollback()
