@@ -24,7 +24,12 @@ def get_jwt_secret_key() -> str:
             "Authentication is not configured. Missing JWT_SECRET_KEY environment variable. "
             "Please configure JWT_SECRET_KEY in your .env file."
         )
-    return key.strip()
+    key = key.strip()
+    if key == 'your_jwt_secret_key_here_change_for_production':
+        raise RuntimeError("Replace the JWT_SECRET_KEY template placeholder.")
+    if JWT_ALGORITHM == "HS256" and len(key.encode("utf-8")) < 32:
+        raise RuntimeError("HS256 requires a JWT_SECRET_KEY of at least 32 bytes.")
+    return key
 
 
 # CORS Configuration
