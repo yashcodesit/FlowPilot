@@ -432,6 +432,8 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
+Rate limits use the ASGI client address. Behind a reverse proxy, configure the proxy to overwrite incoming `X-Forwarded-For` with the connecting client's address. Start Uvicorn with `--proxy-headers --forwarded-allow-ips 127.0.0.1` for a loopback proxy, or substitute the actual trusted proxy IP. Restrict backend access to that proxy. For direct deployments use `--no-proxy-headers`.
+
 ### Frontend
 
 ```bash
