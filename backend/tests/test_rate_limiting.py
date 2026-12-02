@@ -50,7 +50,9 @@ def test_login_rate_limiting_exceeded(rate_limiting_client, sample_user):
         assert resp.status_code == 200, f"Expected 200 within limit, got {resp.status_code}"
 
     # The 6th request must be rate limited
-    blocked_resp = rate_limiting_client.post("/auth/login", json=login_payload)
+    blocked_resp = rate_limiting_client.post(
+        "/auth/login", json=login_payload, headers={"X-Forwarded-For": "192.0.2.8"}
+    )
     assert blocked_resp.status_code == 429
     assert "Rate limit exceeded" in blocked_resp.json()["detail"]
     assert "Retry-After" in blocked_resp.headers

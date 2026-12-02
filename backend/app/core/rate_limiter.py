@@ -14,27 +14,12 @@ from app.core.config import (
 logger = logging.getLogger(__name__)
 
 
-def get_client_ip(request: Request) -> str:
-    """
-    Extract client IP address for rate-limiting.
-    Inspects X-Forwarded-For header for trusted reverse-proxy environments,
-    falling back to standard client socket host or 127.0.0.1.
-    """
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        client_ip = forwarded.split(",")[0].strip()
-        if client_ip:
-            return client_ip
-
-    return get_remote_address(request)
-
-
 # Initialize SlowAPI Limiter
 # Storage is memory:// for local dev, or redis://... for multi-instance production.
 # in_memory_fallback_enabled=True ensures the API continues operating safely even
 # if external storage (e.g. Redis) becomes temporarily unreachable.
 limiter = Limiter(
-    key_func=get_client_ip,
+    key_func=get_remote_address,
     default_limits=[],
     storage_uri=RATE_LIMIT_STORAGE_URL,
     enabled=RATE_LIMIT_ENABLED,
@@ -67,7 +52,7 @@ def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded) -> Res
         "Rate limit exceeded on %s '%s' from IP '%s'. Limit: %s. Retry-After: %s",
         request.method,
         request.url.path,
-        get_client_ip(request),
+        get_remote_address(request),
         exc.detail,
         retry_after,
     )
