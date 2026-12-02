@@ -20,10 +20,10 @@ def run_migrations_offline() -> None:
     """Run migrations without creating a database connection."""
 
     load_dotenv()
-    database_url = os.getenv("DATABASE_URL")
+    database_url = os.getenv("MIGRATION_DATABASE_URL")
 
     if not database_url:
-        raise RuntimeError("DATABASE_URL is missing from .env")
+        raise RuntimeError("MIGRATION_DATABASE_URL is missing from .env")
 
     context.configure(
         url=database_url,
@@ -40,10 +40,10 @@ def run_migrations_online() -> None:
     """Run migrations using a live database connection."""
 
     load_dotenv()
-    database_url = os.getenv("DATABASE_URL")
+    database_url = os.getenv("MIGRATION_DATABASE_URL")
 
     if not database_url:
-        raise RuntimeError("DATABASE_URL is missing from .env")
+        raise RuntimeError("MIGRATION_DATABASE_URL is missing from .env")
 
     configuration = config.get_section(config.config_ini_section) or {}
     configuration["sqlalchemy.url"] = database_url
