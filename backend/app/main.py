@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -7,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.core.config import get_cors_origins
+from app.core.config import get_cors_origins, get_jwt_secret_key
 from app.core.middleware import RequestSizeLimitMiddleware
 from app.core.rate_limiter import limiter, rate_limit_exceeded_handler
 from app.db.session import get_db
@@ -20,7 +21,15 @@ from app.routes.workflows import router as workflows_router
 
 logger = logging.getLogger(__name__)
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    get_jwt_secret_key()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="FlowPilot API",
     description="AI-powered workflow planning and management",
     version="0.1.0",
