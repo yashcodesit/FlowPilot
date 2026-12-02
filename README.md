@@ -86,7 +86,7 @@ FlowPilot converts unstructured project briefs into validated, dependency-ordere
 #### ✅ Database Layer (`backend/app/db/`, `backend/app/models/`)
 
 - **SQLAlchemy base** with declarative mapped columns
-- **Alembic** migration environment wired to `DATABASE_URL`
+- **Alembic** migration environment wired to `MIGRATION_DATABASE_URL`
 - **Models:**
   - `User` — id, email (unique, indexed), hashed_password (Argon2id), is_active, created_at; one-to-many with Workflow (cascade delete)
   - `Workflow` — id, user_id (FK → users, cascade), title, description, status (`draft`/`active`/`completed`), created_at
@@ -423,14 +423,19 @@ pip install -r requirements.txt
 
 # Configure environment
 cp .env.example .env
-# Edit .env with your DATABASE_URL, JWT_SECRET_KEY, NVIDIA_API_KEY
+# Configure JWT_SECRET_KEY and your AI provider key.
+# Set MIGRATION_DATABASE_URL for Alembic and DATABASE_URL for the API.
 
-# Run migrations
+# Run migrations as the schema owner
 alembic upgrade head
+
+# Before first startup, provision the runtime role as described below.
 
 # Start dev server
 uvicorn app.main:app --reload
 ```
+
+After migration, a database administrator can apply [create_runtime_role.sql](backend/sql/create_runtime_role.sql) once in the target PostgreSQL database and configure authentication for `flowpilot_runtime`. Point the API's `DATABASE_URL` at that role. Supply `MIGRATION_DATABASE_URL` only to the migration process in production. On databases that grant `CREATE` on schema `public` to `PUBLIC`, remove that shared grant to keep schema creation restricted to the owner.
 
 Rate limits use the ASGI client address. Behind a reverse proxy, configure the proxy to overwrite incoming `X-Forwarded-For` with the connecting client's address. Start Uvicorn with `--proxy-headers --forwarded-allow-ips 127.0.0.1` for a loopback proxy, or substitute the actual trusted proxy IP. Restrict backend access to that proxy. For direct deployments use `--no-proxy-headers`.
 
@@ -464,8 +469,9 @@ npm run build
 
 | Variable | Description | Default |
 |---|---|---|
-| `DATABASE_URL` | PostgreSQL connection string | — |
-| `JWT_SECRET_KEY` | Secret for signing JWTs | — |
+| `DATABASE_URL` | API connection using the limited runtime role | — |
+| `MIGRATION_DATABASE_URL` | Alembic connection using the schema owner | — |
+| `JWT_SECRET_KEY` | Random signing key (at least 32 bytes for HS256) | — |
 | `JWT_ALGORITHM` | JWT signing algorithm | `HS256` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Token expiry | `60` |
 | `NVIDIA_API_KEY` | NVIDIA NIM API key | — |
