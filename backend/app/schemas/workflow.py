@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 WorkflowStatus = Literal["draft", "active", "completed", "archived"]
 
@@ -25,15 +25,16 @@ class WorkflowUpdate(BaseModel):
     description: str | None = None
     status: WorkflowStatus | None = None
 
-    @field_validator("title", mode="before")
+    @field_validator("title", "status", mode="before")
     @classmethod
-    def validate_title(cls, v: str | None) -> str | None:
-        if v is None:
-            return None
-        cleaned = v.strip()
-        if not cleaned:
-            raise ValueError("Workflow title cannot be empty or whitespace-only.")
-        return cleaned
+    def validate_string(cls, v: object, info: ValidationInfo) -> str:
+        if not isinstance(v, str):
+            raise ValueError("A string is required.")
+        if info.field_name == "title":
+            v = v.strip()
+            if not v:
+                raise ValueError("Workflow title cannot be empty or whitespace-only.")
+        return v
 
 
 class WorkflowResponse(BaseModel):
