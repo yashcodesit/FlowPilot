@@ -39,6 +39,7 @@ const EXAMPLE_PROMPTS = [
   'Migrate legacy MySQL database to PostgreSQL with zero-downtime replication, schema migration, and data verification.',
 ];
 
+const MAX_PROPOSAL_TASKS = 30;
 const MAX_GOAL_LENGTH = 5000;
 const GOAL_WARNING_THRESHOLD = 4500;
 
@@ -96,7 +97,7 @@ export const WorkflowBuilderPage: React.FC = () => {
     try {
       const response = await generationApi.generate(payload);
       setGenerationResponse(response);
-      setEditableProposal(JSON.parse(JSON.stringify(response.proposal))); // deep copy for editing
+      setEditableProposal(response.proposal);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'AI generation failed. Please try again or refine your prompt.');
     } finally {
@@ -113,8 +114,10 @@ export const WorkflowBuilderPage: React.FC = () => {
   };
 
   const handleAddTask = () => {
-    if (!editableProposal) return;
-    const nextIndex = editableProposal.tasks.length + 1;
+    if (!editableProposal || editableProposal.tasks.length >= MAX_PROPOSAL_TASKS) return;
+    const refs = new Set(editableProposal.tasks.map((task) => task.ref));
+    let nextIndex = 1;
+    while (refs.has(`T${nextIndex}`)) nextIndex++;
     const newRef = `T${nextIndex}`;
     const newTask: GeneratedTaskProposal = {
       ref: newRef,
@@ -555,7 +558,7 @@ export const WorkflowBuilderPage: React.FC = () => {
           </div>
 
           {/* Schedule Timeline Preview */}
-          {generationResponse && (
+          {generationResponse?.proposal === editableProposal ? (
             <div>
               <h4 style={{ marginBottom: '0.75rem' }}>Estimated Earliest-Start Schedule</h4>
               <ScheduleTimeline
@@ -564,6 +567,8 @@ export const WorkflowBuilderPage: React.FC = () => {
                 deadlineWarning={generationResponse.deadline_warning}
               />
             </div>
+          ) : (
+            <p>The schedule will be recalculated when you save your edits.</p>
           )}
 
           {/* Editable Task List */}
@@ -577,7 +582,7 @@ export const WorkflowBuilderPage: React.FC = () => {
               }}
             >
               <h4>Proposed Tasks ({editableProposal.tasks.length})</h4>
-              <Button variant="secondary" size="sm" onClick={handleAddTask} leftIcon={<Plus size={15} />}>
+              <Button variant="secondary" size="sm" onClick={handleAddTask} disabled={editableProposal.tasks.length >= MAX_PROPOSAL_TASKS} leftIcon={<Plus size={15} />}>
                 Add Task
               </Button>
             </div>
