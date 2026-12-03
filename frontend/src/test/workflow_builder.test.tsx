@@ -66,7 +66,7 @@ describe('WorkflowBuilderPage', () => {
           depends_on: [],
         },
         {
-          ref: 'T2',
+          ref: 'T3',
           title: 'Implement API Routes',
           description: 'Build FastAPI routes',
           priority: 'medium' as const,
@@ -89,7 +89,7 @@ describe('WorkflowBuilderPage', () => {
           earliest_finish_hour: 4.0,
         },
         {
-          task_ref: 'T2',
+          task_ref: 'T3',
           temporary_id: 2,
           title: 'Implement API Routes',
           estimated_hours: 8.0,
@@ -125,17 +125,19 @@ describe('WorkflowBuilderPage', () => {
 
     // Should transition to Review & Edit stage
     await waitFor(() => {
-      expect(screen.getByText(/draft proposal — review & edit/i)).toBeInTheDocument();
+      expect(screen.getByText(/draft proposal â€” review & edit/i)).toBeInTheDocument();
       expect(screen.getByDisplayValue('Generated Web Store')).toBeInTheDocument();
       expect(screen.getByDisplayValue('Database Schema Design')).toBeInTheDocument();
       expect(screen.getByDisplayValue('Implement API Routes')).toBeInTheDocument();
     });
 
+    expect(screen.getByText('Estimated Earliest-Start Schedule')).toBeInTheDocument();
     // Test adding a task
     const addTaskBtn = screen.getByRole('button', { name: /add task/i });
     fireEvent.click(addTaskBtn);
 
-    expect(screen.getByDisplayValue('New Task 3')).toBeInTheDocument();
+    expect(screen.queryByText('Estimated Earliest-Start Schedule')).toBeNull();
+    expect(screen.getByDisplayValue('New Task 2')).toBeInTheDocument();
 
     // Test approving & committing workflow
     const approveBtn = screen.getByRole('button', { name: /approve & commit workflow/i });
@@ -163,9 +165,33 @@ describe('WorkflowBuilderPage', () => {
     fireEvent.click(confirmCommitBtn);
 
     await waitFor(() => {
-      expect(proposalsApi.commit).toHaveBeenCalled();
+      expect(vi.mocked(proposalsApi.commit).mock.calls[0][0].tasks.map(task => task.ref))
+        .toEqual(['T1', 'T3', 'T2']);
       expect(mockNavigate).toHaveBeenCalledWith('/workflows/42');
     });
+  });
+
+  it('stops adding tasks at 30', async () => {
+    const tasks = Array.from({ length: 29 }, (_, i) => ({
+      ref: `T${i + 2}`, title: `Task ${i + 2}`, priority: 'medium' as const,
+      estimated_hours: 1, depends_on: [], description: null,
+    }));
+    vi.mocked(generationApi.generate).mockResolvedValue({
+      proposal: { title: 'Plan', description: null, tasks },
+      schedule: [], total_duration_hours: 1, deadline_warning: null,
+      planning_assumptions: [], is_persisted: false,
+    });
+    render(<BrowserRouter><WorkflowBuilderPage /></BrowserRouter>);
+    fireEvent.change(screen.getByLabelText(/what would you like to achieve/i), {
+      target: { value: 'Plan the project' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /generate workflow plan/i }));
+    const add = (await screen.findByText('Add Task')).closest('button')!;
+    fireEvent.click(add);
+    expect(screen.getByDisplayValue('New Task 1')).toBeInTheDocument();
+    expect(add).toBeDisabled();
+    fireEvent.click(add);
+    expect(screen.getByText('Proposed Tasks (30)')).toBeInTheDocument();
   });
 
   it('displays accurate AI provider timeout error message when generation times out', async () => {
