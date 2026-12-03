@@ -53,7 +53,7 @@ def create_dependency(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    workflow = get_user_workflow(db, workflow_id, current_user)
+    workflow = get_user_workflow(db, workflow_id, current_user, for_update=True)
 
     task = db.get(Task, task_id)
     prerequisite = db.get(Task, dependency_data.depends_on_task_id)

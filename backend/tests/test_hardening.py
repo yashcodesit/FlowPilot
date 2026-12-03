@@ -1,3 +1,5 @@
+from sqlalchemy import event
+from sqlalchemy.dialects import postgresql
 import pytest
 from fastapi.testclient import TestClient
 
@@ -206,3 +208,30 @@ def test_unhandled_exception_does_not_leak_internals():
         body = response.json()
         assert body == {"detail": "An internal server error occurred."}
         assert "/var/secrets" not in str(response.content)
+
+
+@pytest.mark.parametrize("operation", ["task", "dependency"])
+def test_create_locks_owned_workflow_before_checking_limits(
+    operation, client, db_session, sample_workflow, sample_task
+):
+    workflow_id = sample_workflow.id
+    task_url = f"/workflows/{workflow_id}/tasks"
+    if operation == "task":
+        url, payload = task_url, {"title": "Another task"}
+    else:
+        other = client.post(task_url, json={"title": "Prerequisite"}).json()
+        url = f"{task_url}/{sample_task.id}/dependencies"
+        payload = {"depends_on_task_id": other["id"]}
+
+    statements = []
+    def record_query(state):
+        if state.is_select and not state.is_column_load:
+            statements.append(str(state.statement.compile(dialect=postgresql.dialect())))
+
+    event.listen(db_session, "do_orm_execute", record_query)
+    try:
+        assert client.post(url, json=payload).status_code == 201
+    finally:
+        event.remove(db_session, "do_orm_execute", record_query)
+    assert "workflows.user_id =" in statements[0]
+    assert statements[0].endswith("FOR UPDATE")
