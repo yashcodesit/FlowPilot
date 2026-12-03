@@ -1,6 +1,7 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import ExpiredSignatureError, JWTError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import decode_access_token
@@ -75,14 +76,19 @@ def get_user_workflow(
     db: Session,
     workflow_id: int,
     user: User,
+    *,
+    for_update: bool = False,
 ) -> Workflow:
     """
     Retrieve a workflow and enforce user ownership.
     Returns 404 if the workflow does not exist or does not belong to the user,
     preventing IDOR existence disclosure.
     """
-    workflow = db.get(Workflow, workflow_id)
-    if workflow is None or workflow.user_id != user.id:
+    query = select(Workflow).where(Workflow.id == workflow_id, Workflow.user_id == user.id)
+    if for_update:
+        query = query.with_for_update()
+    workflow = db.scalar(query)
+    if workflow is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Workflow not found.",

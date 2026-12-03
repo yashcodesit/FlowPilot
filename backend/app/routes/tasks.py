@@ -34,7 +34,7 @@ def create_task(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    workflow = get_user_workflow(db, workflow_id, current_user)
+    workflow = get_user_workflow(db, workflow_id, current_user, for_update=True)
 
     current_count = db.scalar(
         select(func.count(Task.id)).where(Task.workflow_id == workflow.id)
