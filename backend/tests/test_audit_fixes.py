@@ -35,6 +35,21 @@ def test_get_workflow_by_id_not_found(client):
     assert response.json()["detail"] == "Workflow not found."
 
 
+@pytest.mark.parametrize("field", ["title", "status"])
+@pytest.mark.parametrize("value", [None, 2, False, {}, []])
+def test_patch_workflow_requires_strings(client, sample_workflow, field, value):
+    url = f"/workflows/{sample_workflow.id}"
+    original = client.get(url).json()
+    assert client.patch(url, json={field: value}).status_code == 422
+    assert client.get(url).json() == original
+
+
+def test_patch_workflow_accepts_omitted_fields_and_nullable_description(client, sample_workflow):
+    response = client.patch(f"/workflows/{sample_workflow.id}", json={"description": None})
+    assert response.status_code == 200
+    assert response.json()["description"] is None
+
+
 def test_create_workflow_rejects_whitespace_title(client):
     """Reject whitespace-only workflow titles at the schema validation boundary."""
     response = client.post("/workflows", json={"title": "   \n\t  "})
