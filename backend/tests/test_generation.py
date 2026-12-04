@@ -690,7 +690,7 @@ def test_nvidia_generator_malformed_json():
         generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
 
 
-def test_nvidia_generator_invalid_schema():
+def test_nvidia_generator_invalid_schema(caplog):
     """Verify that semantically invalid JSON (e.g. non-positive duration) raises AIParsingError."""
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -702,7 +702,7 @@ def test_nvidia_generator_invalid_schema():
                             "role": "assistant",
                             "content": (
                                 '{"title": "Invalid Proposal", "tasks": ['
-                                '{"ref": "T1", "title": "Task 1", "estimated_hours": -5.0}]}'
+                                '{"ref": "T1", "title": "Task 1", "estimated_hours": "private-model-value"}]}'
                             ),
                         }
                     }
@@ -715,6 +715,10 @@ def test_nvidia_generator_invalid_schema():
 
     with pytest.raises(AIParsingError):
         generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
+
+
+    assert "Failed to validate" in caplog.text
+    assert "private-model-value" not in caplog.text
 
 
 def test_nvidia_generator_endpoint_urls():

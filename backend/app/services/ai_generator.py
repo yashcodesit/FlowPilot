@@ -204,7 +204,7 @@ def extract_and_parse_json(raw_text: str) -> dict[str, Any]:
         try:
             parsed = json.loads(sanitized_commas)
         except json.JSONDecodeError as exc:
-            logger.error("JSON decode failed on AI output: %s", str(exc))
+            logger.error("JSON decode failed on AI output at line %d, column %d.", exc.lineno, exc.colno)
             raise AIParsingError("AI service returned an unreadable response.") from exc
 
     if not isinstance(parsed, dict):
@@ -450,10 +450,9 @@ class OpenAICompatibleWorkflowGenerator(AIWorkflowProvider):
                     proposal = WorkflowProposal.model_validate(sanitized_dict)
                 except ValidationError as exc:
                     logger.error(
-                        "Failed to validate %s output against WorkflowProposal: %s. Top-level keys: %s",
+                        "Failed to validate %s output against WorkflowProposal (%d errors).",
                         self.provider_name,
-                        str(exc),
-                        list(sanitized_dict.keys()),
+                        exc.error_count(),
                     )
                     raise AIParsingError("Could not validate structured output from AI provider.") from exc
 
