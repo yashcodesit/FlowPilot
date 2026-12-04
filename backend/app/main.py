@@ -1,6 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
@@ -54,6 +55,15 @@ app.add_middleware(
 
 # Request payload size limit middleware (enforces HTTP 413)
 app.add_middleware(RequestSizeLimitMiddleware)
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_handler(request: Request, exc: RequestValidationError):
+    errors = [
+        {"loc": err["loc"], "type": err["type"], "msg": f"Invalid value for {err['loc'][-1]}."}
+        for err in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 # Standard HTTP exception handler preserving status codes and details
