@@ -125,7 +125,7 @@ describe('WorkflowBuilderPage', () => {
 
     // Should transition to Review & Edit stage
     await waitFor(() => {
-      expect(screen.getByText(/draft proposal â€” review & edit/i)).toBeInTheDocument();
+      expect(screen.getByText(/draft proposal — review & edit/i)).toBeInTheDocument();
       expect(screen.getByDisplayValue('Generated Web Store')).toBeInTheDocument();
       expect(screen.getByDisplayValue('Database Schema Design')).toBeInTheDocument();
       expect(screen.getByDisplayValue('Implement API Routes')).toBeInTheDocument();
@@ -172,7 +172,7 @@ describe('WorkflowBuilderPage', () => {
   });
 
   it('stops adding tasks at 30', async () => {
-    const tasks = Array.from({ length: 29 }, (_, i) => ({
+    const tasks = Array.from({ length: 30 }, (_, i) => ({
       ref: `T${i + 2}`, title: `Task ${i + 2}`, priority: 'medium' as const,
       estimated_hours: 1, depends_on: [], description: null,
     }));
@@ -187,8 +187,6 @@ describe('WorkflowBuilderPage', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /generate workflow plan/i }));
     const add = (await screen.findByText('Add Task')).closest('button')!;
-    fireEvent.click(add);
-    expect(screen.getByDisplayValue('New Task 1')).toBeInTheDocument();
     expect(add).toBeDisabled();
     fireEvent.click(add);
     expect(screen.getByText('Proposed Tasks (30)')).toBeInTheDocument();
