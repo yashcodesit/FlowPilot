@@ -390,3 +390,12 @@ def test_legacy_unowned_workflow_access(client, db_session):
     res = client.get(f"/workflows/{legacy_wf.id}")
     assert res.status_code == 404
     assert res.json()["detail"] == "Workflow not found."
+
+
+def test_registration_validation_omits_submitted_input(unauthenticated_client):
+    for body in ({"email": "user@example.com", "password": "marker"}, [{"password": "marker"}]):
+        response = unauthenticated_client.post("/auth/register", json=body)
+        assert response.status_code == 422
+        assert "marker" not in response.text
+        errors = response.json()["detail"]
+        assert errors and all(set(error) == {"loc", "msg", "type"} for error in errors)
