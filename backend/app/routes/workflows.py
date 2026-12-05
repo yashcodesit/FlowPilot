@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -7,13 +7,14 @@ from app.core.auth import get_current_user
 from app.core.config import RATE_LIMIT_COMMIT
 from app.core.rate_limiter import limiter
 from app.db.session import get_db
+from app.models.task import Task
 from app.models.user import User
 from app.models.workflow import Workflow
 from app.schemas.proposal import (
     WorkflowProposalCommitRequest,
     WorkflowProposalCommitResponse,
 )
-from app.schemas.workflow import WorkflowCreate, WorkflowResponse, WorkflowUpdate
+from app.schemas.workflow import WorkflowCreate, WorkflowResponse, WorkflowSummaryPage, WorkflowUpdate
 from app.services.proposal_committer import (
     ProposalCommitError,
     commit_workflow_proposal,
@@ -117,6 +118,28 @@ def list_workflows(
         .offset(offset)
     )
     return db.scalars(statement).all()
+
+
+@router.get("/summary", response_model=WorkflowSummaryPage)
+def workflow_summary(
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    owned = Workflow.user_id == current_user.id
+    total = db.scalar(select(func.count(Workflow.id)).where(owned))
+    page = select(Workflow).where(owned).order_by(
+        Workflow.created_at.desc(), Workflow.id.desc()
+    ).limit(limit).offset(offset).subquery()
+    rows = db.execute(
+        select(page, func.count(Task.id).label("task_count"),
+               func.count(Task.id).filter(Task.status == "completed").label("completed_task_count"))
+        .outerjoin(Task, Task.workflow_id == page.c.id)
+        .group_by(*page.c)
+        .order_by(page.c.created_at.desc(), page.c.id.desc())
+    ).mappings().all()
+    return {"total": total, "items": rows}
 
 
 @router.get(

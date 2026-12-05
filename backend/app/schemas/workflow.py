@@ -46,3 +46,13 @@ class WorkflowResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class WorkflowSummary(WorkflowResponse):
+    task_count: int
+    completed_task_count: int
+
+
+class WorkflowSummaryPage(BaseModel):
+    total: int
+    items: list[WorkflowSummary]

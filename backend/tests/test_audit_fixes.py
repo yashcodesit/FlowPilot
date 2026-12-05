@@ -243,3 +243,20 @@ def test_duplicate_dependency_conflict_handling(client, sample_workflow, db_sess
     )
     assert r2.status_code == 409
     assert "already exists" in r2.json()["detail"]
+
+
+def test_workflow_summary_counts_and_pages_owned_workflows(client, db_session, sample_task, other_user):
+    first = sample_task.workflow_id
+    sample_task.status = "completed"
+    db_session.add(Task(title="Pending", workflow_id=first))
+    db_session.add(Workflow(title="Private", user_id=other_user.id))
+    db_session.commit()
+    second = client.post("/workflows", json={"title": "Empty"}).json()["id"]
+    pages = [client.get("/workflows/summary", params={"limit": 1, "offset": n}).json() for n in range(3)]
+    assert all(page["total"] == 2 for page in pages)
+    assert pages[2]["items"] == []
+    summaries = [page["items"][0] for page in pages[:2]]
+    assert [(w["id"], w["task_count"], w["completed_task_count"]) for w in summaries] == [
+        (second, 0, 0), (first, 2, 1)
+    ]
+
