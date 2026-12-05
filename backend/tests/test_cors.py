@@ -69,3 +69,21 @@ def test_cors_no_wildcard_with_credentials():
     """Verify that wildcard origin '*' is never configured alongside allow_credentials=True."""
     origins = get_cors_origins()
     assert "*" not in origins, "Wildcard '*' must never be combined with credentialed requests."
+
+
+@pytest.mark.parametrize("origin", [
+    "*", "https://*.example.com", "file://host", "https://", "https://example.com/path",
+    "https://name@example.com", "https://example.com?x", "http://localhost:70000",
+    "http://[::1]bad", "https://256.0.0.1", "http://bad host", "https://good.test,",
+])
+def test_invalid_cors_configuration(monkeypatch, origin):
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", origin)
+    with pytest.raises(RuntimeError, match="CORS_ALLOWED_ORIGINS"):
+        get_cors_origins()
+
+
+def test_valid_cors_configuration(monkeypatch):
+    origins = ["https://app.example.test", "http://[::1]:5173"]
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", ", ".join(origins))
+    assert get_cors_origins() == origins
+
