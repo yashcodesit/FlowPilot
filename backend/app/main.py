@@ -9,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.core.config import get_cors_origins, get_jwt_secret_key
+from app.core.config import get_cors_origins, get_jwt_secret_key, validate_provider_urls
 from app.core.middleware import RequestSizeLimitMiddleware
 from app.core.rate_limiter import limiter, rate_limit_exceeded_handler
 from app.db.session import get_db
@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     get_jwt_secret_key()
+    validate_provider_urls()
     yield
 
 

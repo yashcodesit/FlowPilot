@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 import httpx
 from pydantic import ValidationError
 
+from app.core.config import validate_provider_url
 from app.schemas.generation import WorkflowGenerateRequest, WorkflowProposal
 
 load_dotenv()
@@ -243,6 +244,7 @@ class OpenAICompatibleWorkflowGenerator(AIWorkflowProvider):
         self.api_key = api_key
         self.model = model or ""
         raw_base_url = (base_url or "").rstrip("/")
+        validate_provider_url(raw_base_url, f"{provider_name} provider URL")
         if raw_base_url.endswith("/chat/completions"):
             self.endpoint_url = raw_base_url
         else:
