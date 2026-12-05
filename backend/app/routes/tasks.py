@@ -7,12 +7,14 @@ from app.core.auth import get_current_user, get_user_workflow
 from app.core.config import MAX_TASKS_PER_WORKFLOW
 from app.db.session import get_db
 from app.models.task import Task
+from app.models.task_dependency import TaskDependency
 from app.models.user import User
 from app.schemas.task import (
     TaskCreate,
     TaskResponse,
     TaskStatusUpdate,
     TaskUpdate,
+    TaskWithDependencies,
 )
 
 router = APIRouter(
@@ -90,6 +92,28 @@ def list_tasks(
     )
 
     return db.scalars(statement).all()
+
+
+@router.get("/with-dependencies", response_model=list[TaskWithDependencies])
+def list_tasks_with_dependencies(
+    workflow_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    workflow = get_user_workflow(db, workflow_id, current_user)
+    tasks = db.scalars(select(Task).where(Task.workflow_id == workflow.id)
+                       .order_by(Task.created_at, Task.id)).all()
+    edges = db.execute(
+        select(TaskDependency.task_id, TaskDependency.depends_on_task_id)
+        .join(Task, Task.id == TaskDependency.task_id)
+        .where(Task.workflow_id == workflow.id)
+        .order_by(TaskDependency.id)
+    )
+    prerequisites = {}
+    for task_id, prerequisite in edges:
+        prerequisites.setdefault(task_id, []).append(prerequisite)
+    return [dict(TaskResponse.model_validate(task).model_dump(),
+                 depends_on=prerequisites.get(task.id, [])) for task in tasks]
 
 
 @router.get(
