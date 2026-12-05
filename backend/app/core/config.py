@@ -1,4 +1,7 @@
 import os
+import re
+from ipaddress import IPv4Address
+from urllib.parse import urlsplit
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -36,6 +39,29 @@ def get_jwt_secret_key() -> str:
 CORS_ALLOWED_ORIGINS_RAW: str = os.getenv("CORS_ALLOWED_ORIGINS", "")
 
 
+def validate_http_url(value: str, setting: str, *, origin: bool = False) -> None:
+    try:
+        url = urlsplit(value)
+        host = url.hostname or ""
+        if ":" in host and not re.fullmatch(r"\[[0-9A-Fa-f:.]+\](?::[0-9]+)?", url.netloc):
+            raise ValueError
+        if ":" not in host:  # urlsplit validates bracketed IPv6 literals.
+            labels = host.rstrip(".").encode("idna").decode("ascii").split(".")
+            if labels[-1].isdigit():
+                IPv4Address(host)
+            if not all(re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", x) for x in labels):
+                raise ValueError
+        if (url.scheme not in (("http", "https") if origin else ("https",))
+                or url.username is not None or url.password is not None
+                or not url.netloc or url.netloc.endswith(":") or url.port == 0
+                or any(c.isspace() or ord(c) < 32 for c in value)
+                or any(c in value for c in ("*", "\\", "#", "?"))
+                or (origin and url.path)):
+            raise ValueError
+    except (ValueError, UnicodeError):
+        raise RuntimeError(f"Invalid URL in {setting}.") from None
+
+
 def get_cors_origins() -> list[str]:
     """
     Parse allowed CORS origins.
@@ -45,7 +71,9 @@ def get_cors_origins() -> list[str]:
     """
     raw = os.getenv("CORS_ALLOWED_ORIGINS", "").strip()
     if raw:
-        origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+        origins = [origin.strip() for origin in raw.split(",")]
+        for origin in origins:
+            validate_http_url(origin, "CORS_ALLOWED_ORIGINS", origin=True)
         return origins
 
     if ENVIRONMENT == "production":
