@@ -87,3 +87,21 @@ def test_valid_cors_configuration(monkeypatch):
     monkeypatch.setenv("CORS_ALLOWED_ORIGINS", ", ".join(origins))
     assert get_cors_origins() == origins
 
+
+@pytest.mark.parametrize("name", ["GROQ_BASE_URL", "NVIDIA_BASE_URL"])
+def test_production_rejects_http_provider_at_startup(monkeypatch, name):
+    monkeypatch.setattr("app.core.config.ENVIRONMENT", "production")
+    monkeypatch.setenv(name, "http://provider.test/v1")
+    with pytest.raises(RuntimeError, match=name), TestClient(app):
+        pass
+    monkeypatch.setenv(name, "https://provider.test/v1")
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+
+
+def test_production_rejects_explicit_http_provider_override(monkeypatch):
+    from app.services.ai_generator import GroqWorkflowGenerator
+
+    monkeypatch.setattr("app.core.config.ENVIRONMENT", "production")
+    with pytest.raises(RuntimeError, match="provider URL"):
+        GroqWorkflowGenerator(base_url="http://provider.test")

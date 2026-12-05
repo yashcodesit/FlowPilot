@@ -62,6 +62,16 @@ def validate_http_url(value: str, setting: str, *, origin: bool = False) -> None
         raise RuntimeError(f"Invalid URL in {setting}.") from None
 
 
+def validate_provider_url(value: str, setting: str) -> None:
+    if ENVIRONMENT == "production":
+        validate_http_url(value, setting)
+
+
+def validate_provider_urls() -> None:
+    for name, default in (("GROQ_BASE_URL", GROQ_BASE_URL), ("NVIDIA_BASE_URL", NVIDIA_BASE_URL)):
+        validate_provider_url(os.getenv(name, default), name)
+
+
 def get_cors_origins() -> list[str]:
     """
     Parse allowed CORS origins.
