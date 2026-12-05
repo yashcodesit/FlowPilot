@@ -260,3 +260,15 @@ def test_workflow_summary_counts_and_pages_owned_workflows(client, db_session, s
         (second, 0, 0), (first, 2, 1)
     ]
 
+
+def test_bulk_tasks_include_owned_edges(client, db_session, sample_task, other_user):
+    url = f"/workflows/{sample_task.workflow_id}/tasks"
+    task_id = client.post(url, json={"title": "Dependent"}).json()["id"]
+    assert client.post(f"{url}/{task_id}/dependencies", json={"depends_on_task_id": sample_task.id}).status_code == 201
+    foreign = Workflow(title="Private", user_id=other_user.id)
+    db_session.add(foreign)
+    db_session.commit()
+    assert client.get(f"/workflows/{foreign.id}/tasks/with-dependencies").status_code == 404
+    response = client.get(f"{url}/with-dependencies")
+    assert response.status_code == 200
+    assert {t["id"]: t["depends_on"] for t in response.json()} == {sample_task.id: [], task_id: [sample_task.id]}
