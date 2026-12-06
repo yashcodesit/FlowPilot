@@ -80,7 +80,9 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
       if (signal.aborted) return;
       setWorkflow(wf);
       setTasks(taskList);
-      const schedule = await schedulingApi.getSchedule(numericWorkflowId, signal).catch(() => null);
+      const schedule = taskList.every(task => task.estimated_hours != null)
+        ? await schedulingApi.getSchedule(numericWorkflowId, signal).catch(() => null)
+        : null;
       if (!signal.aborted) setScheduleData(schedule);
     } catch (err) {
       if (!signal.aborted) setError(err instanceof Error ? err.message : 'Failed to load workflow details.');
@@ -218,6 +220,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
   // Derived metrics
   const completedCount = tasks.filter((t) => t.status === 'completed').length;
   const progressPercent = tasks.length > 0 ? Math.round((completedCount / tasks.length) * 100) : 0;
+  const needsEstimate = tasks.some(task => task.estimated_hours == null);
   const totalHours = tasks.reduce((sum, t) => sum + (t.estimated_hours || 0), 0);
 
   if (isLoading) {
@@ -347,7 +350,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
             Total Work Effort
           </div>
           <div style={{ fontSize: '1.5rem', fontWeight: 700, fontFamily: 'var(--font-display)' }}>
-            {totalHours.toFixed(1)} hrs
+            {needsEstimate ? 'Estimate required' : `${totalHours.toFixed(1)} hrs`}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
             Cumulative task estimated duration
@@ -359,7 +362,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
             Schedule Critical Path
           </div>
           <div style={{ fontSize: '1.5rem', fontWeight: 700, fontFamily: 'var(--font-display)', color: '#38bdf8' }}>
-            {scheduleData ? `${scheduleData.total_duration_hours.toFixed(1)} hrs` : 'N/A'}
+            {needsEstimate ? 'Estimate required' : scheduleData ? `${scheduleData.total_duration_hours.toFixed(1)} hrs` : 'N/A'}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
             Topological earliest-start execution
@@ -486,6 +489,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
               variant="outline"
               size="sm"
               onClick={handleRefreshSchedule}
+              disabled={needsEstimate}
               isLoading={isRefreshingSchedule}
               leftIcon={<RefreshCw size={14} />}
             >
@@ -493,7 +497,9 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
             </Button>
           </div>
 
-          {scheduleData ? (
+          {needsEstimate ? (
+            <p>Estimate required. Add hours to each task before calculating the schedule.</p>
+          ) : scheduleData ? (
             <ScheduleTimeline
               schedule={scheduleData.schedule}
               totalDurationHours={scheduleData.total_duration_hours}
