@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -31,7 +31,12 @@ import { TaskCard } from '../components/workflow/TaskCard';
 
 export const WorkflowDetailPage: React.FC = () => {
   const { workflowId } = useParams<{ workflowId: string }>();
+  return <WorkflowDetail key={workflowId} numericWorkflowId={Number(workflowId)} />;
+};
+
+const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) => {
   const navigate = useNavigate();
+  const route = useRef<AbortController | null>(null);
 
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -57,9 +62,8 @@ export const WorkflowDetailPage: React.FC = () => {
   const [prereqTaskId, setPrereqTaskId] = useState<number | ''>('');
   const [isAddingDep, setIsAddingDep] = useState<boolean>(false);
 
-  const numericWorkflowId = Number(workflowId);
-
-  const fetchWorkflowData = useCallback(async () => {
+  const fetchWorkflowData = useCallback(async (signal: AbortSignal) => {
+    if (signal.aborted) return;
     if (isNaN(numericWorkflowId)) {
       setError('Invalid workflow ID.');
       setIsLoading(false);
@@ -70,45 +74,26 @@ export const WorkflowDetailPage: React.FC = () => {
     setError(null);
     try {
       const [wf, taskList] = await Promise.all([
-        workflowsApi.getById(numericWorkflowId),
-        tasksApi.listByWorkflow(numericWorkflowId, 100, 0),
+        workflowsApi.getById(numericWorkflowId, signal),
+        tasksApi.withDependencies(numericWorkflowId, signal),
       ]);
-
+      if (signal.aborted) return;
       setWorkflow(wf);
-
-      // Fetch dependencies for each task
-      const tasksWithDeps = await Promise.all(
-        taskList.map(async (task) => {
-          try {
-            const deps = await tasksApi.listDependencies(numericWorkflowId, task.id);
-            return {
-              ...task,
-              depends_on: deps.map((d) => d.depends_on_task_id),
-            };
-          } catch {
-            return task;
-          }
-        })
-      );
-
-      setTasks(tasksWithDeps);
-
-      // Fetch topological schedule
-      try {
-        const schedule = await schedulingApi.getSchedule(numericWorkflowId);
-        setScheduleData(schedule);
-      } catch {
-        // Schedule is optional if no tasks yet
-      }
+      setTasks(taskList);
+      const schedule = await schedulingApi.getSchedule(numericWorkflowId, signal).catch(() => null);
+      if (!signal.aborted) setScheduleData(schedule);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load workflow details.');
+      if (!signal.aborted) setError(err instanceof Error ? err.message : 'Failed to load workflow details.');
     } finally {
-      setIsLoading(false);
+      if (!signal.aborted) setIsLoading(false);
     }
   }, [numericWorkflowId]);
 
   useEffect(() => {
-    fetchWorkflowData();
+    const controller = new AbortController();
+    route.current = controller;
+    void fetchWorkflowData(controller.signal);
+    return () => controller.abort();
   }, [fetchWorkflowData]);
 
   // Recalculate schedule explicitly
@@ -116,7 +101,7 @@ export const WorkflowDetailPage: React.FC = () => {
     setIsRefreshingSchedule(true);
     setError(null);
     try {
-      const schedule = await schedulingApi.getSchedule(numericWorkflowId);
+      const schedule = await schedulingApi.getSchedule(numericWorkflowId, route.current!.signal);
       setScheduleData(schedule);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not recalculate workflow schedule.');
@@ -134,7 +119,7 @@ export const WorkflowDetailPage: React.FC = () => {
     );
 
     try {
-      await tasksApi.updateStatus(numericWorkflowId, taskId, newStatus);
+      await tasksApi.updateStatus(numericWorkflowId, taskId, newStatus, route.current!.signal);
     } catch (err) {
       // Rollback to authoritative state
       setTasks(previousTasks);
@@ -144,12 +129,12 @@ export const WorkflowDetailPage: React.FC = () => {
 
   // Delete Task
   const handleDeleteTask = async (taskId: number) => {
-    await tasksApi.delete(numericWorkflowId, taskId);
+    await tasksApi.delete(numericWorkflowId, taskId, route.current!.signal);
     // Remove from local state immediately
     setTasks((current) => current.filter((t) => t.id !== taskId));
     // Refresh schedule since task set changed
     try {
-      const schedule = await schedulingApi.getSchedule(numericWorkflowId);
+      const schedule = await schedulingApi.getSchedule(numericWorkflowId, route.current!.signal);
       setScheduleData(schedule);
     } catch {
       setScheduleData(null);
@@ -169,14 +154,14 @@ export const WorkflowDetailPage: React.FC = () => {
         description: newTaskDesc.trim() || null,
         priority: newTaskPriority,
         estimated_hours: newTaskHours ? Number(newTaskHours) : null,
-      });
+      }, route.current!.signal);
 
       setIsTaskModalOpen(false);
       setNewTaskTitle('');
       setNewTaskDesc('');
       setNewTaskPriority('medium');
       setNewTaskHours(2);
-      await fetchWorkflowData();
+      await fetchWorkflowData(route.current!.signal);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create task.');
     } finally {
@@ -197,11 +182,11 @@ export const WorkflowDetailPage: React.FC = () => {
     setIsAddingDep(true);
     setError(null);
     try {
-      await tasksApi.addDependency(numericWorkflowId, Number(depTaskId), Number(prereqTaskId));
+      await tasksApi.addDependency(numericWorkflowId, Number(depTaskId), Number(prereqTaskId), route.current!.signal);
       setIsDepModalOpen(false);
       setDepTaskId('');
       setPrereqTaskId('');
-      await fetchWorkflowData();
+      await fetchWorkflowData(route.current!.signal);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to add dependency relation.');
     } finally {

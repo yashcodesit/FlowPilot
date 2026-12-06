@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { WorkflowDetailPage } from '../pages/WorkflowDetailPage';
 import { workflowsApi } from '../api/workflows';
 import { tasksApi } from '../api/tasks';
@@ -22,8 +22,7 @@ vi.mock('../api/workflows', () => ({
 
 vi.mock('../api/tasks', () => ({
   tasksApi: {
-    listByWorkflow: vi.fn(),
-    listDependencies: vi.fn(),
+    withDependencies: vi.fn(),
     updateStatus: vi.fn(),
     create: vi.fn(),
     addDependency: vi.fn(),
@@ -46,7 +45,7 @@ describe('WorkflowDetailPage', () => {
       id: 55, user_id: 1, title: 'Plan', description: null, status: 'draft',
       created_at: '2026-10-25T12:00:00Z',
     });
-    vi.mocked(tasksApi.listByWorkflow).mockResolvedValue([]);
+    vi.mocked(tasksApi.withDependencies).mockResolvedValue([]);
     vi.mocked(schedulingApi.getSchedule).mockRejectedValue(new Error('Empty schedule'));
     render(
       <MemoryRouter initialEntries={['/workflows/55']}>
@@ -65,7 +64,7 @@ describe('WorkflowDetailPage', () => {
     expect(duration).toHaveAttribute('step', 'any');
     fireEvent.click(screen.getByRole('button', { name: 'Create Task' }));
     await waitFor(() => expect(tasksApi.create).toHaveBeenCalledWith(
-      55, expect.objectContaining({ title: 'Review', estimated_hours: 2 }),
+      55, expect.objectContaining({ title: 'Review', estimated_hours: 2 }), expect.any(AbortSignal),
     ));
   });
 
@@ -79,7 +78,7 @@ describe('WorkflowDetailPage', () => {
       created_at: '2026-10-25T12:00:00Z',
     });
 
-    vi.mocked(tasksApi.listByWorkflow).mockResolvedValue([
+    vi.mocked(tasksApi.withDependencies).mockResolvedValue([
       {
         id: 501,
         workflow_id: 55,
@@ -92,8 +91,6 @@ describe('WorkflowDetailPage', () => {
         created_at: '2026-10-25T12:00:00Z',
       },
     ]);
-
-    vi.mocked(tasksApi.listDependencies).mockResolvedValue([]);
 
     vi.mocked(schedulingApi.getSchedule).mockResolvedValue({
       workflow_id: 55,
@@ -131,7 +128,7 @@ describe('WorkflowDetailPage', () => {
     fireEvent.change(statusSelect, { target: { value: 'in_progress' } });
 
     await waitFor(() => {
-      expect(tasksApi.updateStatus).toHaveBeenCalledWith(55, 501, 'in_progress');
+      expect(tasksApi.updateStatus).toHaveBeenCalledWith(55, 501, 'in_progress', expect.any(AbortSignal));
     });
 
     // Switch to Schedule Tab
@@ -142,5 +139,20 @@ describe('WorkflowDetailPage', () => {
       expect(screen.getByText(/calculated earliest-start schedule/i)).toBeInTheDocument();
       expect(screen.getAllByText(/3\.5 hrs/i).length).toBeGreaterThan(0);
     });
+  });
+
+  it('aborts outstanding reads when switching workflows', async () => {
+    vi.mocked(workflowsApi.getById).mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce({ id: 2, title: 'Second workflow', description: null, status: 'draft', created_at: '' });
+    vi.mocked(tasksApi.withDependencies).mockResolvedValue([]);
+    render(<MemoryRouter initialEntries={['/workflows/1']}><Link to="/workflows/2">Open second</Link><Routes>
+      <Route path="/workflows/:workflowId" element={<WorkflowDetailPage />} />
+    </Routes></MemoryRouter>);
+    const signal = vi.mocked(workflowsApi.getById).mock.calls[0][1]!;
+    expect(tasksApi.withDependencies).toHaveBeenCalledWith(1, signal);
+    fireEvent.click(screen.getByText('Open second'));
+    expect(await screen.findByText('Second workflow')).toBeInTheDocument();
+    expect(signal.aborted).toBe(true);
+    expect(vi.mocked(workflowsApi.getById).mock.calls[1][1]?.aborted).toBe(false);
   });
 });

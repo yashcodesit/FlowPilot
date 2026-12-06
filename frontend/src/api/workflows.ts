@@ -17,8 +17,8 @@ export const workflowsApi = {
     return response.data;
   },
 
-  getById: async (workflowId: number): Promise<Workflow> => {
-    const response = await apiClient.get<Workflow>(`/workflows/${workflowId}`);
+  getById: async (workflowId: number, signal?: AbortSignal): Promise<Workflow> => {
+    const response = await apiClient.get<Workflow>(`/workflows/${workflowId}`, { signal });
     return response.data;
   },
 
