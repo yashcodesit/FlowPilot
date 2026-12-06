@@ -1,9 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Sparkles, ArrowRight, FolderKanban, Clock, RefreshCw, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { workflowsApi } from '../api/workflows';
-import { tasksApi } from '../api/tasks';
 import { Workflow } from '../types/workflow';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
@@ -13,6 +12,8 @@ import { EmptyState } from '../components/common/EmptyState';
 import { ErrorAlert } from '../components/common/ErrorAlert';
 import { Modal } from '../components/common/Modal';
 
+const PAGE_SIZE = 50;
+
 export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -21,46 +22,39 @@ export const DashboardPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [offset, setOffset] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const refresh = () => setRevision(value => value + 1);
+
   // Delete workflow confirmation state
   const [deletingWorkflow, setDeletingWorkflow] = useState<Workflow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const fetchWorkflows = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const data = await workflowsApi.list(50, 0);
-
-      // Fetch task completion counts concurrently for actual real progress
-      const enrichedWorkflows = await Promise.all(
-        data.map(async (wf) => {
-          try {
-            const tasks = await tasksApi.listByWorkflow(wf.id, 100, 0);
-            const completedCount = tasks.filter((t) => t.status === 'completed').length;
-            const progress = tasks.length > 0 ? Math.round((completedCount / tasks.length) * 100) : 0;
-            return {
-              ...wf,
-              task_count: tasks.length,
-              completed_task_count: completedCount,
-              progress_percentage: progress,
-            };
-          } catch {
-            return wf;
-          }
-        })
-      );
-
-      setWorkflows(enrichedWorkflows);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load your workflows.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    fetchWorkflows();
-  }, [fetchWorkflows]);
+    const controller = new AbortController();
+    const load = async () => {
+      setIsLoading(true);
+      setError(null);
+      try {
+        const page = await workflowsApi.summary(PAGE_SIZE, offset, controller.signal);
+        if (controller.signal.aborted) return;
+        setTotal(page.total);
+        if (!page.items.length && offset > 0) {
+          setOffset(Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1) * PAGE_SIZE);
+        }
+        setWorkflows(page.items.map(wf => ({
+          ...wf, progress_percentage: wf.task_count ? Math.round(100 * wf.completed_task_count / wf.task_count) : 0,
+        })));
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Failed to load your workflows.');
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false);
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [offset, revision]);
 
   const handleDeleteWorkflow = async () => {
     if (!deletingWorkflow) return;
@@ -68,7 +62,7 @@ export const DashboardPage: React.FC = () => {
     setError(null);
     try {
       await workflowsApi.delete(deletingWorkflow.id);
-      setWorkflows((prev) => prev.filter((wf) => wf.id !== deletingWorkflow.id));
+      refresh();
       setDeletingWorkflow(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete workflow.');
@@ -121,7 +115,7 @@ export const DashboardPage: React.FC = () => {
         <div style={{ display: 'flex', gap: '0.75rem' }}>
           <Button
             variant="outline"
-            onClick={fetchWorkflows}
+            onClick={refresh}
             leftIcon={<RefreshCw size={15} />}
             title="Refresh workflows"
           >
@@ -151,7 +145,7 @@ export const DashboardPage: React.FC = () => {
         >
           <h3>Your Workflows</h3>
           <span style={{ fontSize: '0.8125rem', color: 'var(--text-tertiary)' }}>
-            {workflows.length} {workflows.length === 1 ? 'workflow' : 'workflows'} total
+            {total} {total === 1 ? 'workflow' : 'workflows'} total
           </span>
         </div>
 
@@ -340,6 +334,13 @@ export const DashboardPage: React.FC = () => {
               </Card>
             ))}
           </div>
+        )}
+        {total > PAGE_SIZE && (
+          <nav aria-label="Workflow pages">
+            <Button disabled={isLoading || offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>Previous</Button>
+            <span> Page {offset / PAGE_SIZE + 1} of {Math.ceil(total / PAGE_SIZE)} </span>
+            <Button disabled={isLoading || offset + PAGE_SIZE >= total} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</Button>
+          </nav>
         )}
       </div>
 

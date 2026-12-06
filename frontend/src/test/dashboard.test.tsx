@@ -1,10 +1,9 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { DashboardPage } from '../pages/DashboardPage';
 import { workflowsApi } from '../api/workflows';
-import { tasksApi } from '../api/tasks';
 
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({
@@ -15,13 +14,7 @@ vi.mock('../context/AuthContext', () => ({
 
 vi.mock('../api/workflows', () => ({
   workflowsApi: {
-    list: vi.fn(),
-  },
-}));
-
-vi.mock('../api/tasks', () => ({
-  tasksApi: {
-    listByWorkflow: vi.fn(),
+    summary: vi.fn(),
   },
 }));
 
@@ -31,7 +24,7 @@ describe('DashboardPage Component', () => {
   });
 
   it('renders loading indicator initially', () => {
-    vi.mocked(workflowsApi.list).mockReturnValue(new Promise(() => {})); // Never resolves
+    vi.mocked(workflowsApi.summary).mockReturnValue(new Promise(() => {})); // Never resolves
     render(
       <BrowserRouter>
         <DashboardPage />
@@ -42,7 +35,7 @@ describe('DashboardPage Component', () => {
   });
 
   it('renders meaningful empty state when user has no workflows', async () => {
-    vi.mocked(workflowsApi.list).mockResolvedValue([]);
+    vi.mocked(workflowsApi.summary).mockResolvedValue({ total: 0, items: [] });
 
     render(
       <BrowserRouter>
@@ -58,41 +51,19 @@ describe('DashboardPage Component', () => {
   });
 
   it('renders workflow cards with calculated progress from actual tasks', async () => {
-    vi.mocked(workflowsApi.list).mockResolvedValue([
+    vi.mocked(workflowsApi.summary).mockResolvedValueOnce({ total: 51, items: [
       {
-        id: 101,
+        id: 101, task_count: 2, completed_task_count: 1,
         user_id: 1,
         title: 'Mobile App Launch',
         description: 'Launch iOS and Android versions',
         status: 'draft',
         created_at: '2026-10-20T10:00:00Z',
       },
-    ]);
-
-    vi.mocked(tasksApi.listByWorkflow).mockResolvedValue([
-      {
-        id: 1,
-        workflow_id: 101,
-        title: 'Task 1',
-        description: null,
-        status: 'completed',
-        priority: 'high',
-        estimated_hours: 4,
-        due_at: null,
-        created_at: '2026-10-20T10:00:00Z',
-      },
-      {
-        id: 2,
-        workflow_id: 101,
-        title: 'Task 2',
-        description: null,
-        status: 'pending',
-        priority: 'medium',
-        estimated_hours: 4,
-        due_at: null,
-        created_at: '2026-10-20T10:00:00Z',
-      },
-    ]);
+    ] }).mockResolvedValueOnce({ total: 51, items: [{
+      id: 102, title: 'Page two', task_count: 0, completed_task_count: 0,
+      description: null, status: 'draft', created_at: '2026-10-20T10:00:00Z',
+    }] });
 
     render(
       <BrowserRouter>
@@ -105,6 +76,10 @@ describe('DashboardPage Component', () => {
     });
 
     expect(screen.getByText(/1 \/ 2 tasks \(50%\)/i)).toBeInTheDocument();
-    expect(screen.getByText('#101')).toBeInTheDocument();
+    expect(screen.getByText('51 workflows total')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('link', { name: 'Page two' })).toBeInTheDocument();
+    expect(workflowsApi.summary).toHaveBeenLastCalledWith(50, 50, expect.any(AbortSignal));
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
 });
