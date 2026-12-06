@@ -113,7 +113,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
   // Update Task Status
   const handleStatusChange = async (taskId: number, newStatus: TaskStatus) => {
     // Optimistic UI update
-    const previousTasks = [...tasks];
+    const previousStatus = tasks.find(task => task.id === taskId)?.status;
     setTasks((current) =>
       current.map((t) => (t.id === taskId ? { ...t, status: newStatus } : t))
     );
@@ -122,7 +122,9 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
       await tasksApi.updateStatus(numericWorkflowId, taskId, newStatus, route.current!.signal);
     } catch (err) {
       // Rollback to authoritative state
-      setTasks(previousTasks);
+      if (previousStatus) setTasks(current => current.map(task =>
+        task.id === taskId ? { ...task, status: previousStatus } : task
+      ));
       throw err;
     }
   };

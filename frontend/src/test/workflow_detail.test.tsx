@@ -141,6 +141,29 @@ describe('WorkflowDetailPage', () => {
     });
   });
 
+  it('rolls back only the failed card', async () => {
+    vi.mocked(workflowsApi.getById).mockResolvedValue({
+      id: 1, title: 'Plan', status: 'draft', description: null, created_at: '',
+    });
+    const task = { workflow_id: 1, description: null, estimated_hours: null, due_at: null,
+      priority: 'medium' as const, status: 'pending' as const, created_at: '', depends_on: [] };
+    vi.mocked(tasksApi.withDependencies).mockResolvedValue([
+      { ...task, id: 1, title: 'First' }, { ...task, id: 2, title: 'Second' },
+    ]);
+    let reject!: (error: Error) => void;
+    vi.mocked(tasksApi.updateStatus).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    render(<MemoryRouter initialEntries={['/workflows/1']}><Routes>
+      <Route path="/workflows/:workflowId" element={<WorkflowDetailPage />} />
+    </Routes></MemoryRouter>);
+    const [first, second] = await screen.findAllByDisplayValue('Pending');
+    fireEvent.change(first, { target: { value: 'blocked' } });
+    fireEvent.change(second, { target: { value: 'completed' } });
+    reject(new Error('Update failed'));
+    await screen.findByText('Update failed');
+    expect(first).toHaveValue('pending');
+    expect(second).toHaveValue('completed');
+  });
+
   it('aborts outstanding reads when switching workflows', async () => {
     vi.mocked(workflowsApi.getById).mockReturnValueOnce(new Promise(() => {}))
       .mockResolvedValueOnce({ id: 2, title: 'Second workflow', description: null, status: 'draft', created_at: '' });
