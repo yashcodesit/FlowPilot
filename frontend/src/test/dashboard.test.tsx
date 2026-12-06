@@ -76,6 +76,8 @@ describe('DashboardPage Component', () => {
     });
 
     expect(screen.getByText(/1 \/ 2 tasks \(50%\)/i)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Mobile App Launch' });
+    expect(link).toHaveAttribute('href', '/workflows/101');
     expect(screen.getByText('51 workflows total')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByRole('link', { name: 'Page two' })).toBeInTheDocument();

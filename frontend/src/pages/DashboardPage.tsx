@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Sparkles, ArrowRight, FolderKanban, Clock, RefreshCw, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { workflowsApi } from '../api/workflows';
@@ -179,13 +179,12 @@ export const DashboardPage: React.FC = () => {
                 key={wf.id}
                 hoverable
                 style={{
-                  cursor: 'pointer',
+                  position: 'relative',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
                   minHeight: '190px',
                 }}
-                onClick={() => navigate(`/workflows/${wf.id}`)}
               >
                 <div>
                   <div
@@ -210,15 +209,13 @@ export const DashboardPage: React.FC = () => {
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                       <Badge type="status" value={wf.status} />
-                      {/* Delete button — stops propagation to prevent navigation */}
                       <button
                         type="button"
                         title="Delete workflow"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDeletingWorkflow(wf);
-                        }}
+                        onClick={() => setDeletingWorkflow(wf)}
                         style={{
+                          position: 'relative',
+                          zIndex: 1,
                           background: 'transparent',
                           border: 'none',
                           cursor: 'pointer',
@@ -238,7 +235,7 @@ export const DashboardPage: React.FC = () => {
                   </div>
 
                   <h4 style={{ marginBottom: '0.375rem', color: 'var(--text-primary)' }}>
-                    {wf.title}
+                    <Link className="workflow-card-link" to={`/workflows/${wf.id}`}>{wf.title}</Link>
                   </h4>
                   {wf.description && (
                     <p
