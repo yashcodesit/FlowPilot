@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -18,15 +18,16 @@ export const Modal: React.FC<ModalProps> = ({
   footer,
   maxWidth = '550px',
 }) => {
+  const dialog = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
+    if (!isOpen) return;
+    const opener = document.activeElement;
+    dialog.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -59,6 +60,25 @@ export const Modal: React.FC<ModalProps> = ({
           padding: '1.75rem',
         }}
         onClick={(e) => e.stopPropagation()}
+        ref={dialog}
+        tabIndex={-1}
+        aria-labelledby={titleId}
+        onKeyDown={e => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            onClose();
+          }
+          if (e.key !== 'Tab') return;
+          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
+            'button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], [tabindex]'
+          )).filter(el => el.tabIndex >= 0 && !el.closest('[hidden]'));
+          const first = controls[0], last = controls[controls.length - 1];
+          if (!first || (e.shiftKey ? [first, e.currentTarget].includes(document.activeElement as HTMLElement)
+                                   : document.activeElement === last)) {
+            e.preventDefault();
+            (e.shiftKey ? last : first)?.focus();
+          }
+        }}
         role="dialog"
         aria-modal="true"
       >
@@ -70,7 +90,7 @@ export const Modal: React.FC<ModalProps> = ({
             marginBottom: '1.25rem',
           }}
         >
-          <h3>{title}</h3>
+          <h3 id={titleId}>{title}</h3>
           <button
             onClick={onClose}
             style={{

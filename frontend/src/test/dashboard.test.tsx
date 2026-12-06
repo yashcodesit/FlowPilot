@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { DashboardPage } from '../pages/DashboardPage';
 import { workflowsApi } from '../api/workflows';
@@ -78,6 +78,17 @@ describe('DashboardPage Component', () => {
     expect(screen.getByText(/1 \/ 2 tasks \(50%\)/i)).toBeInTheDocument();
     const link = screen.getByRole('link', { name: 'Mobile App Launch' });
     expect(link).toHaveAttribute('href', '/workflows/101');
+    const opener = screen.getByTitle('Delete workflow');
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole('dialog', { name: 'Delete Workflow' });
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+    expect(within(dialog).getByRole('button', { name: 'Delete Workflow' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(within(dialog).getByLabelText('Close modal')).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(opener).toHaveFocus();
     expect(screen.getByText('51 workflows total')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByRole('link', { name: 'Page two' })).toBeInTheDocument();
