@@ -234,7 +234,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
           <Clock size={13} style={{ color: 'var(--primary)' }} />
-          <span>Duration: {task.estimated_hours != null ? `${task.estimated_hours} hrs` : 'Unspecified'}</span>
+          <span>Duration: {task.estimated_hours != null ? `${task.estimated_hours} hrs` : 'Estimate required'}</span>
         </div>
 
         {task.depends_on && task.depends_on.length > 0 && (

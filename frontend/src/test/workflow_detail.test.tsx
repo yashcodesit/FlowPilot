@@ -141,7 +141,7 @@ describe('WorkflowDetailPage', () => {
     });
   });
 
-  it('rolls back only the failed card', async () => {
+  it('rolls back only the failed card and identifies missing estimates', async () => {
     vi.mocked(workflowsApi.getById).mockResolvedValue({
       id: 1, title: 'Plan', status: 'draft', description: null, created_at: '',
     });
@@ -162,6 +162,9 @@ describe('WorkflowDetailPage', () => {
     await screen.findByText('Update failed');
     expect(first).toHaveValue('pending');
     expect(second).toHaveValue('completed');
+    fireEvent.click(screen.getByRole('button', { name: /schedule & timeline/i }));
+    expect(screen.getByText(/estimate required\. add hours/i)).toBeInTheDocument();
+    expect(schedulingApi.getSchedule).not.toHaveBeenCalled();
   });
 
   it('aborts outstanding reads when switching workflows', async () => {
