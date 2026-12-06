@@ -409,3 +409,14 @@ code, pre {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-tertiary);
 }
+
+.workflow-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+}
+
+.workflow-card-link:focus-visible::after {
+  outline: 2px solid var(--primary);
+}
