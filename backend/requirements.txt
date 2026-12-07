@@ -12,7 +12,7 @@ colorama==0.4.6
 cryptography==50.0.2
 deprecated==3.0.0
 distro==1.9.0
-dnspython==2.9.0
+dnspython==2.9.2
 ecdsa==0.19.2
 email-validator==2.3.0
 fastapi==0.143.0
@@ -26,13 +26,13 @@ limits[redis]==5.8.0
 Mako==1.4.3
 MarkupSafe==3.0.4
 networkx==3.7
-opentelemetry-api==1.45.1
+opentelemetry-api==1.45.2
 packaging==26.3
 pluggy==1.7.0
 psycopg==3.3.6
 psycopg-binary==3.3.6
 pwdlib==0.3.1
-pyasn1==0.6.4
+pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pycparser==3.1
 pydantic==2.14.0
