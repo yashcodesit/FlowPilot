@@ -114,42 +114,45 @@ FlowPilot converts unstructured project briefs into validated, dependency-ordere
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/workflows` | List authenticated user's workflows (paginated) |
+| `GET` | `/workflows/summary` | Get a page of workflows with task counts and the total workflow count |
 | `POST` | `/workflows` | Create a workflow manually |
-| `GET` | `/workflows/{id}` | Get a single workflow by ID |
-| `PATCH` | `/workflows/{id}` | Partial update (title, description, status) |
-| `DELETE` | `/workflows/{id}` | Delete workflow + cascade tasks |
+| `GET` | `/workflows/{workflow_id}` | Get a single workflow by ID |
+| `PATCH` | `/workflows/{workflow_id}` | Partial update (title, description, status) |
+| `DELETE` | `/workflows/{workflow_id}` | Delete workflow + cascade tasks |
 
-#### ✅ Task CRUD Routes (`/tasks`)
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/workflows/{wf_id}/tasks` | List tasks for a workflow (paginated) |
-| `POST` | `/workflows/{wf_id}/tasks` | Create a task manually |
-| `GET` | `/tasks/{id}` | Get a single task |
-| `PATCH` | `/tasks/{id}` | Partial update (title, status, priority, etc.) |
-| `DELETE` | `/tasks/{id}` | Delete a task |
-
-#### ✅ Dependency Routes (`/dependencies`)
+#### ✅ Task CRUD Routes (`/workflows/{workflow_id}/tasks`)
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/workflows/{wf_id}/dependencies` | List all dependency edges for a workflow |
-| `POST` | `/workflows/{wf_id}/dependencies` | Add a prerequisite edge between two tasks |
-| `DELETE` | `/dependencies/{id}` | Remove a dependency edge |
+| `GET` | `/workflows/{workflow_id}/tasks` | List tasks for a workflow (paginated) |
+| `GET` | `/workflows/{workflow_id}/tasks/with-dependencies` | List tasks with their prerequisite IDs |
+| `POST` | `/workflows/{workflow_id}/tasks` | Create a task manually |
+| `GET` | `/workflows/{workflow_id}/tasks/{task_id}` | Get a single task |
+| `PATCH` | `/workflows/{workflow_id}/tasks/{task_id}` | Partial update (title, status, priority, etc.) |
+| `PATCH` | `/workflows/{workflow_id}/tasks/{task_id}/status` | Update a task's status |
+| `DELETE` | `/workflows/{workflow_id}/tasks/{task_id}` | Delete a task |
 
-#### ✅ Scheduling Route (`/workflows/{id}/schedule`)
+#### ✅ Dependency Routes (`/workflows/{workflow_id}/tasks/{task_id}/dependencies`)
 
-- `GET` endpoint computes the **earliest-start schedule** for a workflow
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/workflows/{workflow_id}/tasks/{task_id}/dependencies` | List prerequisites for one task |
+| `POST` | `/workflows/{workflow_id}/tasks/{task_id}/dependencies` | Add a prerequisite edge between two tasks |
+| `DELETE` | `/workflows/{workflow_id}/tasks/{task_id}/dependencies/{depends_on_task_id}` | Remove a dependency edge |
+
+#### ✅ Scheduling Route (`/workflows/{workflow_id}/schedule`)
+
+- `POST` endpoint computes the **earliest-start schedule** for a workflow
 - Uses **NetworkX topological sort** on the task dependency DAG
 - Returns per-task `earliest_start_hour`, `earliest_finish_hour`, and `total_duration_hours`
 - Validates: unique IDs, non-negative durations, valid dependency references, no self-dependencies, no cycles
 
-#### ✅ AI Generation Route (`/generate`)
+#### ✅ AI Generation Route (`/workflows/generate`)
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/generate` | Generate a workflow proposal from a text goal |
-| `POST` | `/generate/commit` | Validate + atomically persist an approved proposal |
+| `POST` | `/workflows/generate` | Generate a workflow proposal from a text goal |
+| `POST` | `/workflows/proposals/commit` | Validate + atomically persist an approved proposal |
 
 #### ✅ AI Generator Service (`backend/app/services/ai_generator.py`)
 
@@ -223,7 +226,7 @@ FlowPilot converts unstructured project briefs into validated, dependency-ordere
 - Large goal textarea with example prompt chips (one-click fill)
 - Optional planning constraints: target deadline (days), available hours/day, familiarity level (beginner / intermediate / advanced)
 - Optional free-text additional constraints field
-- Submits to `/generate` and enters review stage
+- Submits to `/workflows/generate` and enters review stage
 
 **Step 2 — Human Review & Edit:**
 - Editable workflow title and description
@@ -232,7 +235,7 @@ FlowPilot converts unstructured project briefs into validated, dependency-ordere
 - Editable task list: inline title, description, priority selector, duration input
 - **Prerequisite dependency toggle chips** per task (click to add/remove)
 - Add task / delete task buttons
-- **"Approve & Commit Workflow"** → confirmation modal → `POST /generate/commit` → redirect to `/workflows/:id`
+- **"Approve & Commit Workflow"** → confirmation modal → `POST /workflows/proposals/commit` → redirect to `/workflows/:id`
 - "Discard & Start Over" to reset
 
 #### ✅ Workflow Detail Page (`src/pages/WorkflowDetailPage.tsx`)
@@ -271,11 +274,11 @@ FlowPilot converts unstructured project briefs into validated, dependency-ordere
 |---|---|
 | `client.ts` | Axios instance with `Authorization: Bearer` interceptor and 401 logout |
 | `auth.ts` | register, login, getMe |
-| `workflows.ts` | list, get, create, patch, delete |
-| `tasks.ts` | listByWorkflow, get, create, patch, delete |
-| `generation.ts` | generate (POST /generate) |
-| `proposals.ts` | commit (POST /generate/commit) |
-| `scheduling.ts` | getSchedule (GET /workflows/:id/schedule) |
+| `workflows.ts` | list, summary, getById, create, update, delete |
+| `tasks.ts` | listByWorkflow, withDependencies, create, update, updateStatus, delete, manage dependencies |
+| `generation.ts` | generate (POST /workflows/generate) |
+| `proposals.ts` | commit (POST /workflows/proposals/commit) |
+| `scheduling.ts` | getSchedule (POST /workflows/{workflow_id}/schedule) |
 
 #### ✅ TypeScript Types (`src/types/`)
 
@@ -318,10 +321,10 @@ FlowPilot/
 │   │   ├── routes/
 │   │   │   ├── auth.py              # /auth/*
 │   │   │   ├── workflows.py         # /workflows/*
-│   │   │   ├── tasks.py             # /tasks/*
-│   │   │   ├── dependencies.py      # /dependencies/*
-│   │   │   ├── scheduling.py        # /workflows/:id/schedule
-│   │   │   ├── generation.py        # /generate, /generate/commit
+│   │   │   ├── tasks.py             # /workflows/{workflow_id}/tasks/*
+│   │   │   ├── dependencies.py      # /workflows/{workflow_id}/tasks/{task_id}/dependencies/*
+│   │   │   ├── scheduling.py        # /workflows/{workflow_id}/schedule
+│   │   │   ├── generation.py        # /workflows/generate
 │   │   │   └── dependencies.py      # Route-level auth dependency helpers
 │   │   ├── schemas/                 # Pydantic request/response schemas
 │   │   └── services/
@@ -378,25 +381,28 @@ POST   /auth/login
 GET    /auth/me
 
 GET    /workflows
+GET    /workflows/summary
 POST   /workflows
-GET    /workflows/{id}
-PATCH  /workflows/{id}
-DELETE /workflows/{id}
+GET    /workflows/{workflow_id}
+PATCH  /workflows/{workflow_id}
+DELETE /workflows/{workflow_id}
 
-GET    /workflows/{id}/tasks
-POST   /workflows/{id}/tasks
-GET    /tasks/{id}
-PATCH  /tasks/{id}
-DELETE /tasks/{id}
+GET    /workflows/{workflow_id}/tasks
+GET    /workflows/{workflow_id}/tasks/with-dependencies
+POST   /workflows/{workflow_id}/tasks
+GET    /workflows/{workflow_id}/tasks/{task_id}
+PATCH  /workflows/{workflow_id}/tasks/{task_id}
+PATCH  /workflows/{workflow_id}/tasks/{task_id}/status
+DELETE /workflows/{workflow_id}/tasks/{task_id}
 
-GET    /workflows/{id}/dependencies
-POST   /workflows/{id}/dependencies
-DELETE /dependencies/{id}
+GET    /workflows/{workflow_id}/tasks/{task_id}/dependencies
+POST   /workflows/{workflow_id}/tasks/{task_id}/dependencies
+DELETE /workflows/{workflow_id}/tasks/{task_id}/dependencies/{depends_on_task_id}
 
-GET    /workflows/{id}/schedule
+POST   /workflows/{workflow_id}/schedule
 
-POST   /generate
-POST   /generate/commit
+POST   /workflows/generate
+POST   /workflows/proposals/commit
 
 GET    /health
 GET    /health/db
