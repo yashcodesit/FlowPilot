@@ -59,7 +59,7 @@ FlowPilot converts unstructured project briefs into validated, dependency-ordere
 | ORM | SQLAlchemy 2.1 (mapped columns) |
 | DB Migrations | Alembic |
 | Database | PostgreSQL (via psycopg 3) |
-| Auth | JWT (python-jose) + Argon2id passwords (pwdlib) |
+| Auth | JWT (PyJWT) + Argon2id passwords (pwdlib) |
 | AI Provider | NVIDIA NIM API (OpenAI-compatible, minimax-m3.1-flash) |
 | Graph Engine | NetworkX (DAG validation + topological scheduling) |
 | Rate Limiting | SlowAPI |

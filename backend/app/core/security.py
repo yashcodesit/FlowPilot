@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
-from jose import ExpiredSignatureError, JWTError, jwt
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 
@@ -55,7 +57,11 @@ def create_access_token(
 def decode_access_token(token: str) -> dict:
     """
     Decode and verify the signature and expiration of a JWT access token.
-    Raises ExpiredSignatureError if expired, or JWTError if invalid.
+    Raises ExpiredSignatureError if expired, or InvalidTokenError if invalid.
     """
     secret_key = get_jwt_secret_key()
-    return jwt.decode(token, secret_key, algorithms=[JWT_ALGORITHM])
+    verification_key = secret_key
+    if JWT_ALGORITHM in {"RS256", "RS384", "RS512"}:
+        key = jwt.get_algorithm_by_name(JWT_ALGORITHM).prepare_key(secret_key)
+        verification_key = key.public_key() if isinstance(key, RSAPrivateKey) else key
+    return jwt.decode(token, verification_key, algorithms=[JWT_ALGORITHM])
