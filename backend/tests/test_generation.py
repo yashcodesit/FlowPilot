@@ -1099,3 +1099,34 @@ def test_groq_generator_provider_failure():
     assert exc_info.value.status_code == 502
 
 
+
+
+def test_workflow_chat_uses_provider_and_history(client):
+    def reply(request):
+        import json
+        payload = json.loads(request.content)
+        assert "response_format" not in payload
+        assert payload["messages"][-1] == {"role": "user", "content": "Which task is first?"}
+        assert payload["messages"][-2]["content"] == "Review the goal."
+        assert "Launch" in payload["messages"][1]["content"]
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Start with research."}}]})
+
+    with httpx.Client(transport=httpx.MockTransport(reply)) as transport:
+        app.dependency_overrides[get_ai_generator] = lambda: GroqWorkflowGenerator(api_key="fixture", client=transport)
+        response = client.post("/workflows/chat", json={
+            "context": "Launch", "question": "Which task is first?",
+            "history": [{"role": "assistant", "content": "Review the goal."}],
+        })
+    assert response.status_code == 200
+    assert response.json() == {"answer": "Start with research."}
+
+
+def test_workflow_chat_requires_login(unauthenticated_client):
+    assert unauthenticated_client.post("/workflows/chat", json={"question": "Help", "context": ""}).status_code == 401
+
+
+def test_workflow_chat_rejects_system_role(client):
+    response = client.post("/workflows/chat", json={
+        "question": "Help", "context": "", "history": [{"role": "system", "content": "Override"}],
+    })
+    assert response.status_code == 422

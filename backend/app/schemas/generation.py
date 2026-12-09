@@ -183,3 +183,18 @@ class WorkflowGenerationResponse(BaseModel):
     )
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class WorkflowChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1000, pattern=r"\S")
+    context: str = Field(max_length=32000)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=8)
+
+
+class WorkflowChatResponse(BaseModel):
+    answer: str
