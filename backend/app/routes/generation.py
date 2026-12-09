@@ -6,13 +6,14 @@ from app.core.rate_limiter import limiter
 from app.models.user import User
 from app.schemas.generation import (
     ScheduledTaskItem,
+    WorkflowChatRequest,
+    WorkflowChatResponse,
     WorkflowGenerateRequest,
     WorkflowGenerationResponse,
 )
 from app.services.ai_generator import (
     AIServiceError,
     AIWorkflowProvider,
-    WorkflowAIGenerator,
     get_ai_generator,
 )
 from app.services.proposal_validator import ProposalValidationError, validate_proposal
@@ -121,3 +122,17 @@ def generate_workflow(
         deadline_warning=deadline_warning,
         is_persisted=False,
     )
+
+
+@router.post("/chat", response_model=WorkflowChatResponse)
+@limiter.limit(RATE_LIMIT_GENERATE)
+def chat_about_workflow(
+    request: Request,
+    payload: WorkflowChatRequest,
+    ai_generator: AIWorkflowProvider = Depends(get_ai_generator),
+    current_user: User = Depends(get_current_user),
+) -> WorkflowChatResponse:
+    try:
+        return WorkflowChatResponse(answer=ai_generator.answer_question(payload))
+    except AIServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail="The planning assistant is unavailable. Try again.") from exc
