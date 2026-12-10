@@ -4,11 +4,25 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%236366f1'><path d='M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z'/></svg>" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="FlowPilot — AI that converts messy natural-language requests into structured, executable workflows with dependency graphs and schedule tracking." />
-    <title>FlowPilot — AI Workflow Orchestration</title>
+    <title>FlowPilot | AI Workflow Planner</title>
+    <meta name="description" content="Turn a project brief into tasks, map dependencies, and calculate a schedule with FlowPilot. Review your AI-generated workflow and track progress in one place." />
+    <meta name="robots" content="index,follow" />
+    <link rel="canonical" href="https://flowpilot-web-4gb2.onrender.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="FlowPilot | AI Workflow Planner" />
+    <meta property="og:description" content="Turn your project brief into a task plan with dependencies, estimates, and an earliest-start schedule." />
+    <meta property="og:url" content="https://flowpilot-web-4gb2.onrender.com/" />
+    <meta name="twitter:card" content="summary" />
+    <script>
+      if (location.pathname !== '/') {
+        document.documentElement.classList.add('app-route');
+        document.querySelector('meta[name="robots"]').content = 'noindex,follow';
+      }
+    </script>
+    <style>.app-route #public-home-preview { display: none }</style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="public-home-preview"><!-- public-home --></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
