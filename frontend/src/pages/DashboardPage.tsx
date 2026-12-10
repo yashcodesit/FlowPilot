@@ -78,15 +78,15 @@ export const DashboardPage: React.FC = () => {
       <div
         className="card"
         style={{
-          background: 'linear-gradient(135deg, rgba(30, 38, 61, 0.8) 0%, rgba(15, 20, 34, 0.95) 100%)',
+          background: 'linear-gradient(135deg, rgba(41, 41, 41, 0.8) 0%, rgba(22, 22, 22, 0.95) 100%)',
           border: '1px solid var(--border-medium)',
-          padding: '2rem',
+          padding: 'clamp(1rem, 4vw, 2rem)',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '1.5rem',
-          boxShadow: 'var(--shadow-lg), 0 0 30px rgba(99, 102, 241, 0.1)',
+          boxShadow: 'var(--shadow-lg), 0 0 30px rgba(129, 129, 129, 0.1)',
         }}
       >
         <div>
@@ -95,8 +95,8 @@ export const DashboardPage: React.FC = () => {
               style={{
                 fontFamily: 'var(--font-mono)',
                 fontSize: '0.75rem',
-                color: '#38bdf8',
-                backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                color: '#a8a8a8',
+                backgroundColor: 'rgba(168, 168, 168, 0.12)',
                 padding: '0.2rem 0.5rem',
                 borderRadius: 'var(--radius-sm)',
               }}
@@ -112,7 +112,7 @@ export const DashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
           <Button
             variant="outline"
             onClick={refresh}
@@ -170,7 +170,7 @@ export const DashboardPage: React.FC = () => {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))',
               gap: '1.25rem',
             }}
           >
@@ -226,7 +226,7 @@ export const DashboardPage: React.FC = () => {
                           borderRadius: 'var(--radius-sm)',
                           transition: 'color var(--transition-fast)',
                         }}
-                        onMouseEnter={(e) => { e.currentTarget.style.color = '#f87171'; }}
+                        onMouseEnter={(e) => { e.currentTarget.style.color = '#939393'; }}
                         onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-tertiary)'; }}
                       >
                         <Trash2 size={14} />
@@ -357,7 +357,7 @@ export const DashboardPage: React.FC = () => {
               onClick={handleDeleteWorkflow}
               isLoading={isDeleting}
               leftIcon={<Trash2 size={16} />}
-              style={{ background: 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)' }}
+              style={{ background: 'linear-gradient(135deg, #545454 0%, #434343 100%)' }}
             >
               Delete Workflow
             </Button>
@@ -368,7 +368,7 @@ export const DashboardPage: React.FC = () => {
           <p>
             Are you sure you want to permanently delete <strong style={{ color: 'var(--text-primary)' }}>"{deletingWorkflow?.title}"</strong>?
           </p>
-          <p style={{ color: '#fca5a5', fontSize: '0.8125rem' }}>
+          <p style={{ color: '#bbbbbb', fontSize: '0.8125rem' }}>
             This will also delete all associated tasks and dependencies. This action cannot be undone.
           </p>
         </div>

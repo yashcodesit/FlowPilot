@@ -132,7 +132,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
                 borderRadius: 'var(--radius-sm)',
                 transition: 'color var(--transition-fast)',
               }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.color = '#f87171')}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.color = '#939393')}
               onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.color = 'var(--text-tertiary)')}
             >
               <Trash2 size={14} />
@@ -146,8 +146,8 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         <div
           style={{
             padding: '0.625rem 0.875rem',
-            backgroundColor: 'rgba(239, 68, 68, 0.1)',
-            border: '1px solid rgba(239, 68, 68, 0.3)',
+            backgroundColor: 'rgba(111, 111, 111, 0.1)',
+            border: '1px solid rgba(111, 111, 111, 0.3)',
             borderRadius: 'var(--radius-md)',
             display: 'flex',
             alignItems: 'center',
@@ -156,7 +156,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
             fontSize: '0.8125rem',
           }}
         >
-          <span style={{ color: '#fca5a5' }}>Delete this task permanently?</span>
+          <span style={{ color: '#bbbbbb' }}>Delete this task permanently?</span>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button
               onClick={handleDeleteCancel}
@@ -176,9 +176,9 @@ export const TaskCard: React.FC<TaskCardProps> = ({
               onClick={handleDeleteConfirm}
               disabled={isDeleting}
               style={{
-                background: 'rgba(239, 68, 68, 0.2)',
-                border: '1px solid rgba(239, 68, 68, 0.4)',
-                color: '#f87171',
+                background: 'rgba(111, 111, 111, 0.2)',
+                border: '1px solid rgba(111, 111, 111, 0.4)',
+                color: '#939393',
                 borderRadius: 'var(--radius-sm)',
                 padding: '0.2rem 0.6rem',
                 fontSize: '0.75rem',
@@ -209,7 +209,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
             display: 'flex',
             alignItems: 'center',
             gap: '0.375rem',
-            color: '#f87171',
+            color: '#939393',
             fontSize: '0.75rem',
           }}
         >
@@ -249,7 +249,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
                     key={depId}
                     style={{
                       fontFamily: 'var(--font-mono)',
-                      color: '#38bdf8',
+                      color: '#a8a8a8',
                       marginLeft: '0.25rem',
                     }}
                     title={depTask ? depTask.title : undefined}

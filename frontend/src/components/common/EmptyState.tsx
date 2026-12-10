@@ -25,7 +25,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         textAlign: 'center',
         padding: '3.5rem 2rem',
         borderStyle: 'dashed',
-        backgroundColor: 'rgba(15, 20, 34, 0.4)',
+        backgroundColor: 'rgba(22, 22, 22, 0.4)',
       }}
     >
       <div

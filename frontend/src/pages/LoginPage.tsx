@@ -54,7 +54,7 @@ export const LoginPage: React.FC = () => {
           maxWidth: '440px',
           padding: '2.25rem',
           backgroundColor: 'var(--bg-glass)',
-          boxShadow: 'var(--shadow-lg), 0 0 50px rgba(99, 102, 241, 0.1)',
+          boxShadow: 'var(--shadow-lg), 0 0 50px rgba(129, 129, 129, 0.1)',
         }}
       >
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
@@ -71,7 +71,7 @@ export const LoginPage: React.FC = () => {
               marginBottom: '1rem',
             }}
           >
-            <Sparkles size={24} color="white" />
+            <Sparkles size={24} color="var(--text-inverse)" />
           </div>
           <h2 style={{ fontSize: '1.5rem', marginBottom: '0.375rem' }}>Welcome to FlowPilot</h2>
           <p style={{ fontSize: '0.875rem' }}>Sign in to plan and orchestrate your workflows</p>

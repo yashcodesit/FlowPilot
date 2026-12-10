@@ -1,3 +1,4 @@
+import { SiteFooter } from '../components/layout/SiteFooter.tsx';
 import { ArrowDown, ArrowRight, Check, Clock3, GitBranch, Layers3, Sparkles } from 'lucide-react';
 
 export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
@@ -54,6 +55,7 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
       </main>
+      <SiteFooter />
     </div>
   );
 }

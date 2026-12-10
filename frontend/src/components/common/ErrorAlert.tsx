@@ -18,17 +18,17 @@ export const ErrorAlert: React.FC<ErrorAlertProps> = ({ message, onDismiss, clas
         alignItems: 'center',
         justifyContent: 'space-between',
         padding: '0.875rem 1rem',
-        backgroundColor: 'rgba(239, 68, 68, 0.12)',
-        border: '1px solid rgba(239, 68, 68, 0.3)',
+        backgroundColor: 'rgba(111, 111, 111, 0.12)',
+        border: '1px solid rgba(111, 111, 111, 0.3)',
         borderRadius: 'var(--radius-md)',
-        color: '#fca5a5',
+        color: '#bbbbbb',
         fontSize: '0.875rem',
         marginBottom: '1rem',
       }}
       role="alert"
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
-        <AlertCircle size={18} style={{ color: '#ef4444', flexShrink: 0 }} />
+        <AlertCircle size={18} style={{ color: '#6f6f6f', flexShrink: 0 }} />
         <span>{message}</span>
       </div>
       {onDismiss && (
@@ -37,7 +37,7 @@ export const ErrorAlert: React.FC<ErrorAlertProps> = ({ message, onDismiss, clas
           style={{
             background: 'transparent',
             border: 'none',
-            color: '#fca5a5',
+            color: '#bbbbbb',
             cursor: 'pointer',
             padding: '0.2rem',
             display: 'flex',
