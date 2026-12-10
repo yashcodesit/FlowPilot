@@ -428,3 +428,15 @@ code, pre {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+.builder-disclosure { border: 1px solid var(--border-medium); border-radius: var(--radius-md); padding: .9rem 1rem; margin-bottom: 1rem; }
+.builder-disclosure summary { font-weight: 600; cursor: pointer; }
+.builder-disclosure[open] > summary { margin-bottom: 1rem; }
+.planner-chat summary svg { vertical-align: middle; margin-right: .4rem; }
+.chat-body, .chat-log { display: grid; gap: .85rem; }
+.chat-log { max-height: 18rem; overflow-y: auto; }
+.chat-log:empty { display: none; }
+.chat-log p { white-space: pre-wrap; }
+.chat-suggestions, .chat-compose { display: flex; flex-wrap: wrap; gap: .5rem; }
+.chat-compose input { flex: 1 1 14rem; min-width: 0; }
+.task-details { margin-top: 1rem; }

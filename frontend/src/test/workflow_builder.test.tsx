@@ -16,6 +16,7 @@ vi.mock('../context/AuthContext', () => ({
 vi.mock('../api/generation', () => ({
   generationApi: {
     generate: vi.fn(),
+    chat: vi.fn(),
   },
 }));
 
@@ -37,6 +38,22 @@ vi.mock('react-router-dom', async () => {
 describe('WorkflowBuilderPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('answers follow-up questions using the current brief without generating or saving a plan', async () => {
+    vi.mocked(generationApi.chat).mockResolvedValueOnce('Start with your audience.').mockResolvedValueOnce('Pick one launch channel.');
+    render(<BrowserRouter><WorkflowBuilderPage /></BrowserRouter>);
+    fireEvent.change(screen.getByLabelText(/what would you like to achieve/i), { target: { value: 'Launch a newsletter' } });
+    fireEvent.click(screen.getByText('Ask the planning assistant'));
+    fireEvent.click(screen.getByRole('button', { name: 'What details should I include?' }));
+    expect(await screen.findByText('Start with your audience.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'What comes next?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Pick one launch channel.')).toBeInTheDocument();
+    expect(generationApi.chat).toHaveBeenLastCalledWith('What comes next?', expect.stringContaining('Launch a newsletter'),
+      [{ role: 'user', content: 'What details should I include?' }, { role: 'assistant', content: 'Start with your audience.' }], expect.any(AbortSignal));
+    expect(generationApi.generate).not.toHaveBeenCalled();
+    expect(proposalsApi.commit).not.toHaveBeenCalled();
   });
 
   it('requires goal input before generating', () => {
@@ -110,7 +127,7 @@ describe('WorkflowBuilderPage', () => {
       </BrowserRouter>
     );
 
-    const textarea = screen.getByPlaceholderText(/e\.g\. build an end-to-end e-commerce store/i);
+    const textarea = screen.getByLabelText(/what would you like to achieve/i);
     fireEvent.change(textarea, { target: { value: 'Build an online store' } });
 
     const generateBtn = screen.getByRole('button', { name: /generate workflow plan/i });
@@ -125,27 +142,35 @@ describe('WorkflowBuilderPage', () => {
 
     // Should transition to Review & Edit stage
     await waitFor(() => {
-      expect(screen.getByText(/draft proposal — review & edit/i)).toBeInTheDocument();
+      expect(screen.getByText(/unsaved draft/i)).toBeInTheDocument();
       expect(screen.getByDisplayValue('Generated Web Store')).toBeInTheDocument();
       expect(screen.getByDisplayValue('Database Schema Design')).toBeInTheDocument();
       expect(screen.getByDisplayValue('Implement API Routes')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Estimated Earliest-Start Schedule')).toBeInTheDocument();
+    expect(screen.getByText('Estimated schedule')).toBeInTheDocument();
+    const taskDetails = screen.getAllByRole('button', { name: /edit details/i });
+    expect(screen.queryByRole('spinbutton', { name: /estimated hours for/i })).toBeNull();
+    fireEvent.click(taskDetails[0]);
+    expect(screen.getAllByRole('spinbutton', { name: /estimated hours for/i })).toHaveLength(1);
+    fireEvent.click(taskDetails[1]);
+    expect(taskDetails[0]).toHaveAttribute('aria-expanded', 'false');
+    expect(taskDetails[1]).toHaveAttribute('aria-expanded', 'true');
+
     // Test adding a task
     const addTaskBtn = screen.getByRole('button', { name: /add task/i });
     fireEvent.click(addTaskBtn);
 
-    expect(screen.queryByText('Estimated Earliest-Start Schedule')).toBeNull();
+    expect(screen.queryByText('Estimated schedule')).toBeNull();
     expect(screen.getByDisplayValue('New Task 2')).toBeInTheDocument();
 
     // Test approving & committing workflow
-    const approveBtn = screen.getByRole('button', { name: /approve & commit workflow/i });
+    const approveBtn = screen.getByRole('button', { name: /save workflow/i });
     fireEvent.click(approveBtn);
 
     // Confirmation Modal appears
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText(/you are about to persist this ai-generated workflow/i)).toBeInTheDocument();
+    expect(screen.getByText(/this plan will appear on your dashboard/i)).toBeInTheDocument();
 
     vi.mocked(proposalsApi.commit).mockResolvedValue({
       workflow_id: 42,
@@ -161,7 +186,7 @@ describe('WorkflowBuilderPage', () => {
       is_persisted: true,
     });
 
-    const confirmCommitBtn = screen.getByRole('button', { name: /confirm & save workflow/i });
+    const confirmCommitBtn = screen.getByRole('button', { name: /confirm and save/i });
     fireEvent.click(confirmCommitBtn);
 
     await waitFor(() => {
@@ -203,7 +228,7 @@ describe('WorkflowBuilderPage', () => {
       </BrowserRouter>
     );
 
-    const textarea = screen.getByPlaceholderText(/e\.g\. build an end-to-end e-commerce store/i);
+    const textarea = screen.getByLabelText(/what would you like to achieve/i);
     fireEvent.change(textarea, { target: { value: 'Build microservices platform' } });
 
     const generateBtn = screen.getByRole('button', { name: /generate workflow plan/i });
@@ -227,7 +252,7 @@ describe('WorkflowBuilderPage', () => {
       </BrowserRouter>
     );
 
-    const textarea = screen.getByPlaceholderText(/e\.g\. build an end-to-end e-commerce store/i);
+    const textarea = screen.getByLabelText(/what would you like to achieve/i);
     fireEvent.change(textarea, { target: { value: 'Build website' } });
 
     const generateBtn = screen.getByRole('button', { name: /generate workflow plan/i });
@@ -252,7 +277,7 @@ describe('WorkflowBuilderPage', () => {
     const counter = screen.getByTestId('goal-char-counter');
     expect(counter).toHaveTextContent('0 / 5,000');
 
-    const textarea = screen.getByPlaceholderText(/e\.g\. build an end-to-end e-commerce store/i);
+    const textarea = screen.getByLabelText(/what would you like to achieve/i);
     fireEvent.change(textarea, { target: { value: 'Create enterprise analytics portal' } });
 
     expect(counter).toHaveTextContent('34 / 5,000');
@@ -265,7 +290,7 @@ describe('WorkflowBuilderPage', () => {
       </BrowserRouter>
     );
 
-    const textarea = screen.getByPlaceholderText(/e\.g\. build an end-to-end e-commerce store/i);
+    const textarea = screen.getByLabelText(/what would you like to achieve/i);
     const text4500 = 'x'.repeat(4500);
     fireEvent.change(textarea, { target: { value: text4500 } });
 
@@ -293,7 +318,7 @@ describe('WorkflowBuilderPage', () => {
       </BrowserRouter>
     );
 
-    const textarea = screen.getByPlaceholderText(/e\.g\. build an end-to-end e-commerce store/i);
+    const textarea = screen.getByLabelText(/what would you like to achieve/i);
     const text5000 = 'Build platform: ' + 'a'.repeat(5000 - 16);
     expect(text5000.length).toBe(5000);
 
@@ -323,7 +348,7 @@ describe('WorkflowBuilderPage', () => {
       </BrowserRouter>
     );
 
-    const textarea = screen.getByPlaceholderText(/e\.g\. build an end-to-end e-commerce store/i);
+    const textarea = screen.getByLabelText(/what would you like to achieve/i);
     const text5001 = 'a'.repeat(5001);
     fireEvent.change(textarea, { target: { value: text5001 } });
 
@@ -356,7 +381,7 @@ describe('WorkflowBuilderPage', () => {
       </BrowserRouter>
     );
 
-    const textarea = screen.getByPlaceholderText(/e\.g\. build an end-to-end e-commerce store/i);
+    const textarea = screen.getByLabelText(/what would you like to achieve/i);
     fireEvent.change(textarea, { target: { value: '     ' } });
 
     const form = textarea.closest('form');
