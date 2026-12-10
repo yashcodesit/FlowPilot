@@ -1,3 +1,4 @@
+import { warmAuthService } from '../api/auth';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   apiClient,
@@ -11,6 +12,18 @@ describe('Centralized API Client and Error Classification', () => {
   beforeEach(() => {
     setAuthToken(null);
     sessionStorage.clear();
+  });
+
+  it('starts a single health request while the user fills in the sign-in form', () => {
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({});
+    try {
+      warmAuthService();
+      warmAuthService();
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(get).toHaveBeenCalledWith('/health', { timeout: 90_000 });
+    } finally {
+      get.mockRestore();
+    }
   });
 
   it('stores and retrieves authentication tokens', () => {

@@ -6,9 +6,11 @@ import { LoginPage } from '../pages/LoginPage';
 import { RegisterPage } from '../pages/RegisterPage';
 import { ProtectedRoute } from '../components/layout/ProtectedRoute';
 import { AuthProvider, useAuth } from '../context/AuthContext';
+import { setAuthToken } from '../api/client';
 import { authApi } from '../api/auth';
 
 vi.mock('../api/auth', () => ({
+  warmAuthService: vi.fn(),
   authApi: {
     login: vi.fn(),
     register: vi.fn(),
@@ -19,7 +21,22 @@ vi.mock('../api/auth', () => ({
 describe('Auth Pages and Flow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    sessionStorage.clear();
+    setAuthToken(null);
+  });
+
+  it('opens the dashboard using the profile returned by login', async () => {
+    const user = { id: 1, email: 'user@example.com', is_active: true, created_at: '2026-01-01' };
+    vi.mocked(authApi.login).mockResolvedValueOnce({ access_token: 'test-session', token_type: 'bearer', user });
+    const Profile = () => <p>{useAuth().user?.email}</p>;
+    render(<MemoryRouter initialEntries={['/login']}><AuthProvider><Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/dashboard" element={<Profile />} />
+    </Routes></AuthProvider></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: user.email } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'test-password' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+    expect(await screen.findByText(user.email)).toBeInTheDocument();
+    expect(authApi.getMe).not.toHaveBeenCalled();
   });
 
   it('renders login form and requires email and password', async () => {

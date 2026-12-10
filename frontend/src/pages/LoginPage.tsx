@@ -1,3 +1,4 @@
+import { warmAuthService } from '../api/auth';
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Lock, Mail, Sparkles, ArrowRight } from 'lucide-react';
@@ -79,7 +80,7 @@ export const LoginPage: React.FC = () => {
 
         <ErrorAlert message={error || ''} onDismiss={() => setError(null)} />
 
-        <form onSubmit={handleSubmit}>
+        <form onFocusCapture={warmAuthService} onSubmit={handleSubmit}>
           <Input
             label="Email Address"
             type="email"
