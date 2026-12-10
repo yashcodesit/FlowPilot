@@ -1,5 +1,7 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Outlet, useLocation } from 'react-router-dom';
+import { LandingPage } from './pages/LandingPage';
+import './pages/landing.css';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppLayout } from './components/layout/AppLayout';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
@@ -10,19 +12,34 @@ import { WorkflowBuilderPage } from './pages/WorkflowBuilderPage';
 import { WorkflowDetailPage } from './pages/WorkflowDetailPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
-// Root index redirect based on authentication state
-const RootRedirect: React.FC = () => {
-  const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading) return null;
-  return <Navigate to={isAuthenticated ? '/dashboard' : '/login'} replace />;
+const PublicHome = () => {
+  const { isAuthenticated } = useAuth();
+  return <LandingPage signedIn={isAuthenticated} />;
 };
+
+function RouteMetadata() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const home = pathname === '/';
+    document.querySelector('meta[name="robots"]')?.setAttribute('content', home ? 'index,follow' : 'noindex,follow');
+    const titles: Record<string, string> = {
+      '/login': 'Log in', '/register': 'Create an account', '/dashboard': 'Dashboard', '/builder': 'Workflow builder',
+    };
+    document.title = home ? 'FlowPilot | AI Workflow Planner' : `${titles[pathname] || 'Workflow'} | FlowPilot`;
+    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (canonical) canonical.href = new URL(pathname, canonical.href).href;
+  }, [pathname]);
+  return null;
+}
 
 export const App: React.FC = () => {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AppLayout>
-          <Routes>
+        <RouteMetadata />
+        <Routes>
+          <Route path="/" element={<PublicHome />} />
+          <Route element={<AppLayout><Outlet /></AppLayout>}>
             {/* Public Auth Routes */}
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
@@ -53,11 +70,9 @@ export const App: React.FC = () => {
               }
             />
 
-            {/* Root & Fallback */}
-            <Route path="/" element={<RootRedirect />} />
             <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </AppLayout>
+          </Route>
+        </Routes>
       </AuthProvider>
     </BrowserRouter>
   );
