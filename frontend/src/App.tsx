@@ -7,10 +7,11 @@ import { AppLayout } from './components/layout/AppLayout';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { WorkflowBuilderPage } from './pages/WorkflowBuilderPage';
-import { WorkflowDetailPage } from './pages/WorkflowDetailPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+
+const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
+const WorkflowBuilderPage = React.lazy(() => import('./pages/WorkflowBuilderPage').then(m => ({ default: m.WorkflowBuilderPage })));
+const WorkflowDetailPage = React.lazy(() => import('./pages/WorkflowDetailPage').then(m => ({ default: m.WorkflowDetailPage })));
 
 const PublicHome = () => {
   const { isAuthenticated } = useAuth();
@@ -39,7 +40,7 @@ export const App: React.FC = () => {
         <RouteMetadata />
         <Routes>
           <Route path="/" element={<PublicHome />} />
-          <Route element={<AppLayout><Outlet /></AppLayout>}>
+          <Route element={<AppLayout><React.Suspense fallback={<p role="status">Loading page…</p>}><Outlet /></React.Suspense></AppLayout>}>
             {/* Public Auth Routes */}
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
