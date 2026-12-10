@@ -219,7 +219,7 @@ export const WorkflowBuilderPage: React.FC = () => {
 
       {/* Step 1: Prompt Input Form (Only if no proposal is currently active or user wants to re-prompt) */}
       {!editableProposal ? (
-        <Card style={{ padding: '2rem' }}>
+        <Card style={{ padding: 'clamp(1rem, 4vw, 2rem)' }}>
           <form onSubmit={handleGenerate}>
             <div style={{ marginBottom: '1.5rem' }}>
               <div
@@ -252,7 +252,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                   {isApproachingLimit && (
                     <span
                       style={{
-                        color: '#f59e0b',
+                        color: '#969696',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '0.25rem',
@@ -266,7 +266,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                   {isExceeded && (
                     <span
                       style={{
-                        color: '#ef4444',
+                        color: '#6f6f6f',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '0.25rem',
@@ -281,9 +281,9 @@ export const WorkflowBuilderPage: React.FC = () => {
                     data-testid="goal-char-counter"
                     style={{
                       color: isExceeded
-                        ? '#ef4444'
+                        ? '#6f6f6f'
                         : isApproachingLimit
-                        ? '#f59e0b'
+                        ? '#969696'
                         : 'var(--text-tertiary)',
                       fontWeight: isApproachingLimit || isExceeded ? 600 : 400,
                     }}
@@ -302,9 +302,9 @@ export const WorkflowBuilderPage: React.FC = () => {
                   lineHeight: 1.5,
                   padding: '1rem',
                   borderColor: isExceeded
-                    ? '#ef4444'
+                    ? '#6f6f6f'
                     : isApproachingLimit
-                    ? '#f59e0b'
+                    ? '#969696'
                     : undefined,
                   transition: 'border-color var(--transition-fast)',
                 }}
@@ -317,7 +317,7 @@ export const WorkflowBuilderPage: React.FC = () => {
               {isExceeded && (
                 <p
                   style={{
-                    color: '#ef4444',
+                    color: '#6f6f6f',
                     fontSize: '0.75rem',
                     marginTop: '0.375rem',
                     display: 'flex',
@@ -382,7 +382,7 @@ export const WorkflowBuilderPage: React.FC = () => {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
                 gap: '1rem',
                 paddingTop: '1.25rem',
                 borderTop: '1px solid var(--border-subtle)',
@@ -445,7 +445,7 @@ export const WorkflowBuilderPage: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
               <div style={{ fontSize: '0.8125rem', color: 'var(--text-tertiary)' }}>
                 {isGenerating && (
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#38bdf8' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#a8a8a8' }}>
                     <Sparkles size={16} className="animate-spin" />
                     AI is planning tasks and computing topological schedule (5-15s)...
                   </span>
@@ -487,8 +487,8 @@ export const WorkflowBuilderPage: React.FC = () => {
                 style={{
                   fontFamily: 'var(--font-mono)',
                   fontSize: '0.75rem',
-                  color: '#f59e0b',
-                  backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                  color: '#969696',
+                  backgroundColor: 'rgba(150, 150, 150, 0.12)',
                   padding: '0.15rem 0.5rem',
                   borderRadius: 'var(--radius-sm)',
                   fontWeight: 600,
@@ -501,7 +501,7 @@ export const WorkflowBuilderPage: React.FC = () => {
               </p>
             </div>
 
-            <div style={{ display: 'flex', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
               <Button
                 variant="outline"
                 size="sm"
@@ -611,7 +611,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                           fontFamily: 'var(--font-mono)',
                           fontSize: '0.8125rem',
                           fontWeight: 700,
-                          color: '#38bdf8',
+                          color: '#a8a8a8',
                           backgroundColor: 'var(--bg-tertiary)',
                           padding: '0.2rem 0.5rem',
                           borderRadius: 'var(--radius-sm)',
@@ -632,7 +632,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                       type="button"
                       onClick={() => handleDeleteTask(index)}
                       className="btn btn-ghost btn-sm"
-                      style={{ color: '#f87171' }}
+                      style={{ color: '#939393' }}
                       title="Delete task"
                     >
                       <Trash2 size={16} />
@@ -653,7 +653,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
                       gap: '0.75rem',
                       alignItems: 'center',
                     }}
@@ -694,7 +694,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                     </div>
 
                     {/* Prerequisite Dependencies Multi-Select */}
-                    <div style={{ gridColumn: 'span 2' }}>
+                    <div style={{ gridColumn: '1 / -1' }}>
                       <label style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', display: 'block', marginBottom: '0.25rem' }}>
                         Prerequisite Dependencies (Must finish before {task.ref}):
                       </label>

@@ -34,3 +34,10 @@ it('still requires login for a direct dashboard visit', () => {
   render(<App />);
   expect(window.location.pathname).toBe('/login');
 });
+
+it.each(['/', '/login', '/register'])('includes the shared footer at %s', (path) => {
+  window.history.replaceState(null, '', path);
+  render(<App />);
+  expect(screen.getByRole('contentinfo')).toContainElement(screen.getByRole('navigation', { name: 'Footer' }));
+  expect(screen.getByRole('link', { name: 'Product guide' })).toHaveAttribute('href', '/#how-it-works');
+});

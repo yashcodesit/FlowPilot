@@ -66,10 +66,10 @@ export const ScheduleTimeline: React.FC<ScheduleTimelineProps> = ({
             border: '1px solid var(--border-medium)',
           }}
         >
-          <Clock size={16} style={{ color: '#38bdf8' }} />
+          <Clock size={16} style={{ color: '#a8a8a8' }} />
           <span style={{ fontSize: '0.875rem', fontWeight: 600 }}>
             Total Elapsed Time:{' '}
-            <span style={{ color: '#38bdf8', fontFamily: 'var(--font-mono)' }}>
+            <span style={{ color: '#a8a8a8', fontFamily: 'var(--font-mono)' }}>
               {totalDurationHours.toFixed(1)} hrs
             </span>
           </span>
@@ -81,10 +81,10 @@ export const ScheduleTimeline: React.FC<ScheduleTimelineProps> = ({
         <div
           style={{
             padding: '0.75rem 1rem',
-            backgroundColor: 'rgba(245, 158, 11, 0.12)',
-            border: '1px solid rgba(245, 158, 11, 0.3)',
+            backgroundColor: 'rgba(150, 150, 150, 0.12)',
+            border: '1px solid rgba(150, 150, 150, 0.3)',
             borderRadius: 'var(--radius-md)',
-            color: '#fcd34d',
+            color: '#c2c2c2',
             fontSize: '0.8125rem',
             lineHeight: 1.4,
           }}
@@ -158,9 +158,9 @@ export const ScheduleTimeline: React.FC<ScheduleTimelineProps> = ({
                     left: `${leftPercent}%`,
                     width: `${widthPercent}%`,
                     height: '100%',
-                    background: 'linear-gradient(90deg, #6366f1 0%, #38bdf8 100%)',
+                    background: 'linear-gradient(90deg, #818181 0%, #a8a8a8 100%)',
                     borderRadius: 'var(--radius-sm)',
-                    boxShadow: '0 0 8px rgba(99, 102, 241, 0.4)',
+                    boxShadow: '0 0 8px rgba(129, 129, 129, 0.4)',
                   }}
                   title={`Start: ${item.earliest_start_hour}h | Finish: ${item.earliest_finish_hour}h`}
                 />

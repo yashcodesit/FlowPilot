@@ -39,7 +39,7 @@ export const Modal: React.FC<ModalProps> = ({
         left: 0,
         right: 0,
         bottom: 0,
-        backgroundColor: 'rgba(5, 7, 12, 0.75)',
+        backgroundColor: 'rgba(8, 8, 8, 0.75)',
         backdropFilter: 'blur(6px)',
         display: 'flex',
         alignItems: 'center',
@@ -57,7 +57,9 @@ export const Modal: React.FC<ModalProps> = ({
           backgroundColor: 'var(--bg-secondary)',
           border: '1px solid var(--border-medium)',
           boxShadow: 'var(--shadow-lg), 0 0 40px rgba(0,0,0,0.8)',
-          padding: '1.75rem',
+          padding: 'clamp(1rem, 4vw, 1.75rem)',
+          maxHeight: 'calc(100dvh - 2rem)',
+          overflowY: 'auto',
         }}
         onClick={(e) => e.stopPropagation()}
         ref={dialog}
@@ -115,6 +117,7 @@ export const Modal: React.FC<ModalProps> = ({
             style={{
               display: 'flex',
               justifyContent: 'flex-end',
+              flexWrap: 'wrap',
               gap: '0.75rem',
               paddingTop: '1rem',
               borderTop: '1px solid var(--border-subtle)',

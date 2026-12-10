@@ -311,7 +311,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
           gap: '1rem',
         }}
       >
@@ -361,7 +361,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginBottom: '0.25rem' }}>
             Schedule Critical Path
           </div>
-          <div style={{ fontSize: '1.5rem', fontWeight: 700, fontFamily: 'var(--font-display)', color: '#38bdf8' }}>
+          <div style={{ fontSize: '1.5rem', fontWeight: 700, fontFamily: 'var(--font-display)', color: '#a8a8a8' }}>
             {needsEstimate ? 'Estimate required' : scheduleData ? `${scheduleData.total_duration_hours.toFixed(1)} hrs` : 'N/A'}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
@@ -390,6 +390,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
       <div
         style={{
           display: 'flex',
+          flexWrap: 'wrap',
           borderBottom: '1px solid var(--border-subtle)',
           gap: '0.5rem',
         }}
@@ -451,7 +452,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))',
                 gap: '1.25rem',
               }}
             >
@@ -551,7 +552,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
             placeholder="Deliverables and completion criteria..."
           />
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 10rem), 1fr))', gap: '0.75rem' }}>
             <div className="form-group">
               <label className="form-label">Priority</label>
               <select

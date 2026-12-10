@@ -508,7 +508,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
       ref={containerRef}
       style={{
         position: 'relative',
-        height: '520px',
+        height: 'clamp(300px, 65dvh, 520px)',
         width: '100%',
         backgroundColor: 'var(--bg-secondary)',
         border: '1px solid var(--border-medium)',
@@ -537,7 +537,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
           display: 'flex',
           alignItems: 'center',
           gap: '0.375rem',
-          backgroundColor: 'rgba(15, 20, 34, 0.90)',
+          backgroundColor: 'rgba(22, 22, 22, 0.90)',
           backdropFilter: 'blur(10px)',
           padding: '0.375rem 0.5rem',
           borderRadius: 'var(--radius-md)',
@@ -602,16 +602,16 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
             display: 'flex',
             alignItems: 'center',
             gap: '0.5rem',
-            backgroundColor: 'rgba(239, 68, 68, 0.18)',
-            border: '1px solid rgba(239, 68, 68, 0.45)',
-            color: '#fca5a5',
+            backgroundColor: 'rgba(111, 111, 111, 0.18)',
+            border: '1px solid rgba(111, 111, 111, 0.45)',
+            color: '#bbbbbb',
             padding: '0.5rem 0.875rem',
             borderRadius: 'var(--radius-md)',
             fontSize: '0.8125rem',
             backdropFilter: 'blur(8px)',
           }}
         >
-          <AlertTriangle size={16} color="#ef4444" />
+          <AlertTriangle size={16} color="#6f6f6f" />
           <span>Dependency cycle detected! Review task dependencies.</span>
         </div>
       )}
@@ -624,7 +624,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
           bottom: '0.75rem',
           left: '0.75rem',
           zIndex: 10,
-          backgroundColor: 'rgba(15, 23, 42, 0.88)',
+          backgroundColor: 'rgba(25, 25, 25, 0.88)',
           border: '1px solid var(--border-medium)',
           borderRadius: 'var(--radius-sm)',
           padding: '0.25rem 0.625rem',
@@ -662,7 +662,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#6366f1" />
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#818181" />
           </marker>
           <marker
             id="arrowhead-selected"
@@ -673,7 +673,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#38bdf8" />
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#a8a8a8" />
           </marker>
         </defs>
 
@@ -701,7 +701,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                 key={`edge-${edge.fromId}-${edge.toId}-${idx}`}
                 d={edge.path}
                 fill="none"
-                stroke={isHighlighted ? '#38bdf8' : 'rgba(99, 102, 241, 0.45)'}
+                stroke={isHighlighted ? '#a8a8a8' : 'rgba(129, 129, 129, 0.45)'}
                 strokeWidth={isHighlighted ? 2.5 : 1.5}
                 strokeOpacity={isHighlighted ? 1 : 0.85}
                 markerEnd={isHighlighted ? 'url(#arrowhead-selected)' : 'url(#arrowhead)'}
@@ -744,9 +744,9 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
                   height={height}
                   rx={10}
                   fill={isSelected ? 'var(--bg-elevated)' : isHovered ? 'var(--bg-glass-hover)' : 'var(--bg-glass)'}
-                  stroke={isSelected ? '#38bdf8' : isHovered ? 'var(--border-focus)' : 'var(--border-medium)'}
+                  stroke={isSelected ? '#a8a8a8' : isHovered ? 'var(--border-focus)' : 'var(--border-medium)'}
                   strokeWidth={isSelected ? 2 : 1}
-                  filter={isSelected ? 'drop-shadow(0 0 10px rgba(56, 189, 248, 0.35))' : 'drop-shadow(0 4px 8px rgba(0,0,0,0.5))'}
+                  filter={isSelected ? 'drop-shadow(0 0 10px rgba(168, 168, 168, 0.35))' : 'drop-shadow(0 4px 8px rgba(0,0,0,0.5))'}
                   style={{
                     transition: 'stroke 0.15s ease, fill 0.15s ease, filter 0.15s ease',
                   }}
