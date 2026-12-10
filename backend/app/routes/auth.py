@@ -99,7 +99,7 @@ def login(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Authentication service configuration error.",
         ) from exc
-    return TokenResponse(access_token=access_token, token_type="bearer")
+    return TokenResponse(access_token=access_token, user=UserResponse.model_validate(user))
 
 
 @router.get(

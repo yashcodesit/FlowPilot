@@ -89,6 +89,8 @@ def test_login_success(unauthenticated_client, sample_user):
     assert "access_token" in data
     assert data["token_type"] == "bearer"
     assert len(data["access_token"]) > 20
+    assert set(data["user"]) == {"id", "email", "is_active", "created_at"}
+    assert data["user"]["id"] == sample_user.id
 
 
 def test_login_incorrect_password(unauthenticated_client, sample_user):

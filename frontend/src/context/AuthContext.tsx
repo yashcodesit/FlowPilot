@@ -60,8 +60,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthToken(tokenResp.access_token);
     setTokenState(tokenResp.access_token);
 
-    // Fetch profile
-    const profile = await authApi.getMe();
+    // Support the previous API response during rolling deployments.
+    const profile = tokenResp.user ?? await authApi.getMe();
     setUser(profile);
   };
 
