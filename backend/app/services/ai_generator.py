@@ -100,7 +100,7 @@ def build_system_prompt() -> str:
         "You MUST respond ONLY with a valid JSON object strictly conforming to the following structure:\n"
         "{\n"
         '  "title": "<Concise, professional workflow title>",\n'
-        '  "description": "<Optional overview of the workflow>",\n'
+        '  "description": "<Plain-language walkthrough of the plan>",\n'
         '  "tasks": [\n'
         "    {\n"
         '      "ref": "T1",\n'
@@ -121,7 +121,14 @@ def build_system_prompt() -> str:
         "   - Independent tasks must have an empty 'depends_on' list.\n"
         "   - Do NOT create dependency cycles. A task cannot depend on itself or future tasks.\n"
         "   - All references in 'depends_on' must match defined task references in the proposal.\n"
-        "6. Provide a concise, professional title and description for the workflow.\n"
+        "6. Explain the workflow in 2-4 plain sentences in description. Name the first action, "
+        "what can happen in parallel, which handoffs matter and how to verify the final result.\n"
+        "   - Start each task title with a concrete verb. In each task description explain how to do it, "
+        "why it matters, and what observable result means it is done. Use the user's language and skill level.\n"
+        "   - Use only direct prerequisites. Link tasks when one needs another's output. Keep independent "
+        "work parallel. When several deliverables are required together, connect them to their shared next step.\n"
+        "   - Respect stated resources, budget, deadline and team size. Flag assumptions and trade-offs in "
+        "the overview. Avoid invented resources, generic planning filler and unnecessary dependencies.\n"
         "7. Return RAW JSON ONLY, without markdown code fences or explanatory prose.\n"
         '8. Strict JSON formatting: All keys MUST be exact lowercase identifier strings without colons or spaces in the key name (e.g. use "title", NEVER "title: ").'
     )
