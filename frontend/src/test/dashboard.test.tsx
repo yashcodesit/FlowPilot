@@ -14,6 +14,7 @@ vi.mock('../context/AuthContext', () => ({
 
 vi.mock('../api/workflows', () => ({
   workflowsApi: {
+    daily: vi.fn(),
     summary: vi.fn(),
   },
 }));
@@ -21,6 +22,20 @@ vi.mock('../api/workflows', () => ({
 describe('DashboardPage Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(workflowsApi.daily).mockResolvedValue({ items: [], unavailable: 0 });
+  });
+
+  it('links today and overdue tasks across projects independently of the workflow page', async () => {
+    vi.mocked(workflowsApi.summary).mockResolvedValue({ total: 0, items: [] });
+    const item = { task_id: 1, title: 'Proofread', workflow_id: 12, workflow_title: 'Report',
+      due: '2026-01-05', overdue: false, paused: false };
+    vi.mocked(workflowsApi.daily).mockResolvedValueOnce({ items: [item,
+      { ...item, task_id: 2, workflow_id: 57, title: 'Book room', overdue: true }], unavailable: 0 });
+    render(<BrowserRouter><DashboardPage /></BrowserRouter>);
+    expect(await screen.findByText('Today · 1')).toBeInTheDocument();
+    expect(screen.getByText('Overdue · 1')).toBeInTheDocument();
+    expect(screen.getByText('Book room').closest('a')).toHaveAttribute('href', '/workflows/57');
+    expect(screen.getByText('Proofread').closest('a')).toHaveAttribute('href', '/workflows/12');
   });
 
   it('renders loading indicator initially', () => {

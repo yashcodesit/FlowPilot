@@ -1,7 +1,23 @@
 import { apiClient } from './client';
 import { Workflow, WorkflowCreateRequest, WorkflowUpdateRequest } from '../types/workflow';
 
+export interface DailyPlan {
+  items: {
+    task_id: number;
+    title: string;
+    workflow_id: number;
+    workflow_title: string;
+    due: string;
+    overdue: boolean;
+    paused: boolean;
+  }[];
+  unavailable: number;
+}
+
 export const workflowsApi = {
+  async daily(day: string, signal: AbortSignal) {
+    return (await apiClient.get<DailyPlan>('/workflows/daily', { params: { day }, signal })).data;
+  },
   summary: async (limit: number, offset: number, signal?: AbortSignal) => {
     const response = await apiClient.get<{
       total: number;

@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Sparkles, ArrowRight, FolderKanban, Clock, RefreshCw, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { workflowsApi } from '../api/workflows';
+import { workflowsApi, type DailyPlan } from '../api/workflows';
+import { localDate } from '../components/workflow/calendar';
 import { Workflow } from '../types/workflow';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
@@ -25,11 +26,22 @@ export const DashboardPage: React.FC = () => {
   const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(0);
   const [revision, setRevision] = useState(0);
+  const [daily, setDaily] = useState<DailyPlan | null>();
   const refresh = () => setRevision(value => value + 1);
 
   // Delete workflow confirmation state
   const [deletingWorkflow, setDeletingWorkflow] = useState<Workflow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    workflowsApi.daily(localDate(), controller.signal).then(plan => {
+      if (!controller.signal.aborted) setDaily(plan);
+    }).catch(() => {
+      if (!controller.signal.aborted) setDaily(null);
+    });
+    return () => controller.abort();
+  }, [revision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -108,7 +120,7 @@ export const DashboardPage: React.FC = () => {
             Welcome back, {user?.email.split('@')[0]}
           </h2>
           <p style={{ maxWidth: '580px', fontSize: '0.925rem' }}>
-            Convert messy project briefs and technical goals into validated, dependency-aware workflows with topological scheduling.
+            Check what needs attention across your projects.
           </p>
         </div>
 
@@ -132,6 +144,26 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       <ErrorAlert message={error || ''} onDismiss={() => setError(null)} />
+
+      {daily === undefined ? <p>Checking today’s tasks…</p> : daily === null ?
+        <p role="alert">Daily tasks unavailable. Use Refresh to try again.</p> :
+        <section aria-label="Daily tasks" style={{ display: 'grid', gap: '1rem',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))' }}>
+          {[false, true].map(overdue => {
+            const items = daily.items.filter(item => item.overdue === overdue);
+            return <div key={String(overdue)} className="card">
+              <h3>{overdue ? 'Overdue' : 'Today'} · {items.length}</h3>
+              {!items.length && <p>{overdue ? 'Nothing overdue.' : 'No tasks scheduled today.'}</p>}
+              {items.map(item => <Link key={item.task_id} to={'/workflows/' + item.workflow_id}
+                style={{ display: 'grid', paddingBlock: '.75rem', overflowWrap: 'anywhere',
+                  borderBottom: '1px solid var(--border-medium)' }}>
+                <strong>{item.title}</strong>
+                <small>{item.workflow_title} · Due {item.due}{item.paused && ' · Blocked'}</small>
+              </Link>)}
+            </div>;
+          })}
+          {!!daily.unavailable && <p>Could not schedule {daily.unavailable} project(s). Check task estimates.</p>}
+        </section>}
 
       {/* Main Content: Workflow Grid or Empty State */}
       <div>
