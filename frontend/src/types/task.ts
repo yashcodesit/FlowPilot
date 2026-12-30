@@ -2,6 +2,7 @@ export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'blocked' | 'late';
 
 export interface Task {
+  done_when?: string | null;
   id: number;
   workflow_id: number;
   title: string;
@@ -22,6 +23,7 @@ export interface TaskCreateRequest {
 }
 
 export interface TaskUpdateRequest {
+  done_when?: string | null;
   title?: string;
   description?: string | null;
   priority?: TaskPriority;

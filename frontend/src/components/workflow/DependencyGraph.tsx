@@ -3,6 +3,7 @@ import { ZoomIn, ZoomOut, RotateCcw, Maximize2, Clock, AlertTriangle } from 'luc
 import { Badge } from '../common/Badge';
 
 export interface GraphNode {
+  done_when?: string | null;
   id: string | number; // e.g. 'T1' or 123
   label: string;
   description?: string | null;

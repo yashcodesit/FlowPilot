@@ -8,6 +8,7 @@ TaskStatus = Literal["pending", "in_progress", "completed", "blocked", "late"]
 
 
 class TaskCreate(BaseModel):
+    done_when: str | None = Field(default=None, max_length=500, pattern=r"\S")
     title: str = Field(min_length=1, max_length=200)
     description: str | None = None
     priority: TaskPriority = "medium"
@@ -28,6 +29,7 @@ class TaskStatusUpdate(BaseModel):
 
 
 class TaskUpdate(BaseModel):
+    done_when: str | None = Field(default=None, max_length=500, pattern=r"\S")
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
     priority: TaskPriority | None = None
@@ -47,6 +49,7 @@ class TaskUpdate(BaseModel):
 
 
 class TaskResponse(BaseModel):
+    done_when: str | None = None
     id: int
     workflow_id: int
     title: str

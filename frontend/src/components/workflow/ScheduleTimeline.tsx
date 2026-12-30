@@ -105,7 +105,7 @@ function AdjustPlan({ plan, nodes, onAdjust, close }: Pick<Props, 'nodes' | 'onA
       {preview && <div className="plan-preview" role="status">
         <strong>{verdict(preview)}</strong>
         <p>{dateLabel(plan.finish_date)} → {dateLabel(preview.finish_date)}</p>
-        <p>{preview.working_days_required} working days · {preview.total_work_hours} hours of work</p>
+        <p>Estimated effort · {preview.working_days_required} working days · {preview.total_work_hours} hours</p>
       </div>}
       {error && <p role="alert">{error}</p>}
       <div className="plan-actions">
@@ -168,7 +168,7 @@ export function ScheduleTimeline({ nodes, plan, onEdit, onAdjust, onStatus, onRe
           <h2>{verdict(plan)}</h2></div>
         <div><span>Estimated finish</span><h3>{dateLabel(plan.finish_date)}</h3>
           <p>{paused.size ? 'Resolve blockers to estimate the finish.' :
-            plan.working_days_required + ' working days · ' + plan.total_work_hours + 'h of work'}</p></div>
+            plan.working_days_required + ' working days · ' + plan.total_work_hours + 'h estimated'}</p></div>
         <div><span>Today · {dateLabel(today)}</span>
           {current.length ? current.map(node => <button key={node.id} className="today-task" onClick={() => onEdit(node.id)}>
             {node.label}<ArrowRight size={15} /></button>) : <p>No open tasks scheduled today.</p>}
@@ -202,6 +202,7 @@ export function ScheduleTimeline({ nodes, plan, onEdit, onAdjust, onStatus, onRe
           return <div className="plan-row" key={node.id}>
             <button type="button" onClick={() => onEdit(node.id)}>
               <span><strong>{node.label}</strong> <Pencil size={13} aria-hidden="true" />
+                {node.done_when && <small><strong>Done when</strong> · {node.done_when}</small>}
                 <small>{node.estimated_hours == null ? 'Estimate required' : node.estimated_hours + 'h estimate'}
                   {node.status === 'late' && row && ' + 1 working day'}
                   {settings && settings.team_size > 1 && row?.worker && ' · Person ' + row.worker}

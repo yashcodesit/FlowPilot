@@ -42,6 +42,7 @@ class Task(Base):
         Text,
         nullable=True,
     )
+    done_when: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     status: Mapped[str] = mapped_column(
         String(30),

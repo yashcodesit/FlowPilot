@@ -21,6 +21,7 @@ class WorkflowProposalCommitRequest(BaseModel):
 
 
 class CommittedTaskResponse(BaseModel):
+    done_when: str | None = None
     id: int = Field(description="Database primary key of the task.")
     workflow_id: int = Field(description="Foreign key ID of the parent workflow.")
     ref: str = Field(description="Original temporary proposal reference identifier (e.g., T1).")

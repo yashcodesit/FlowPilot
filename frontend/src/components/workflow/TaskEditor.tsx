@@ -7,6 +7,7 @@ import { Button } from '../common/Button';
 import { Modal } from '../common/Modal';
 
 interface Fields {
+  done_when: string | null;
   title: string;
   description: string | null;
   estimated_hours: number;
@@ -22,6 +23,7 @@ export function TaskEditor({ node, nodes, onClose, onSave, onDelete }: {
 }) {
   const [title, setTitle] = useState(node.label);
   const [description, setDescription] = useState(node.description ?? '');
+  const [doneWhen, setDoneWhen] = useState(node.done_when ?? '');
   const [hours, setHours] = useState(String(node.estimated_hours ?? ''));
   const [priority, setPriority] = useState(node.priority as TaskPriority);
   const [deps, setDeps] = useState(node.dependencies.map(String));
@@ -41,12 +43,16 @@ export function TaskEditor({ node, nodes, onClose, onSave, onDelete }: {
     <form className="plan" onSubmit={e => {
       e.preventDefault();
       if (!confirm) void run(() => onSave({
-        title: title.trim(), description: description.trim() || null, estimated_hours: Number(hours), priority,
+        title: title.trim(), description: description.trim() || null, done_when: doneWhen.trim() || null,
+        estimated_hours: Number(hours), priority,
       }, deps));
     }}>
       <Input label="Task title" required maxLength={200} value={title} onChange={e => setTitle(e.target.value)} />
       <Textarea label="Description" rows={4} maxLength={typeof node.id === 'string' ? 1000 : undefined}
         value={description} onChange={e => setDescription(e.target.value)} />
+      <Textarea label="Done when" rows={2} maxLength={500} value={doneWhen}
+        placeholder="What can you check to confirm this task is complete?"
+        onChange={e => setDoneWhen(e.target.value)} />
       <Input label="Estimated hours" required type="number" min={0.1} max={10000} step="any"
         value={hours} onChange={e => setHours(e.target.value)} />
       <label>Priority<select className="form-select" value={priority} onChange={e => setPriority(e.target.value as TaskPriority)}>

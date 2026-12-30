@@ -193,6 +193,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
       id: t.id,
       label: t.title,
       description: t.description,
+      done_when: t.done_when,
       priority: t.priority,
       status: t.status,
       estimated_hours: t.estimated_hours,

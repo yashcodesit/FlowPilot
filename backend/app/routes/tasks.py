@@ -52,6 +52,7 @@ def create_task(
         workflow_id=workflow.id,
         title=task_data.title,
         description=task_data.description,
+        done_when=task_data.done_when,
         priority=task_data.priority,
         estimated_hours=task_data.estimated_hours,
     )
