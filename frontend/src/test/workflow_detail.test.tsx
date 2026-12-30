@@ -24,6 +24,7 @@ vi.mock('../api/tasks', () => ({
   tasksApi: {
     withDependencies: vi.fn(),
     updateStatus: vi.fn(),
+    update: vi.fn(),
     create: vi.fn(),
     addDependency: vi.fn(),
   },
@@ -120,8 +121,7 @@ describe('WorkflowDetailPage', () => {
     await waitFor(() => {
       expect(screen.getByText('Infrastructure Automation')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Provision VPC/ })).toBeInTheDocument();
-      expect(screen.getAllByText('Provision VPC').length).toBeGreaterThan(1);
-      expect(screen.getByText('#501')).toBeInTheDocument();
+      expect(screen.getAllByText('Provision VPC')).toHaveLength(1);
     });
 
     // Change Task Status to "in_progress"
@@ -132,14 +132,12 @@ describe('WorkflowDetailPage', () => {
       expect(tasksApi.updateStatus).toHaveBeenCalledWith(55, 501, 'in_progress', expect.any(AbortSignal));
     });
 
-    // Switch to Schedule Tab
-    const scheduleTab = screen.getByRole('button', { name: /schedule & timeline/i });
-    fireEvent.click(scheduleTab);
-
-    await waitFor(() => {
-      expect(screen.getByText(/earliest finish time/i)).toBeInTheDocument();
-      expect(screen.getAllByText(/3\.5 hrs/i).length).toBeGreaterThan(0);
-    });
+    fireEvent.click(screen.getByRole('button', { name: /Provision VPC/ }));
+    fireEvent.change(screen.getByLabelText('Estimated hours'), { target: { value: '6' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save task' }));
+    await waitFor(() => expect(tasksApi.update).toHaveBeenCalledWith(
+      55, 501, expect.objectContaining({ estimated_hours: 6 }), expect.any(AbortSignal)));
+    await waitFor(() => expect(schedulingApi.getSchedule).toHaveBeenCalledTimes(2));
   });
 
   it('rolls back only the failed card and identifies missing estimates', async () => {
@@ -163,7 +161,6 @@ describe('WorkflowDetailPage', () => {
     await screen.findByText('Update failed');
     expect(first).toHaveValue('pending');
     expect(second).toHaveValue('completed');
-    fireEvent.click(screen.getByRole('button', { name: /schedule & timeline/i }));
     expect(screen.getByText(/estimate required\. add hours/i)).toBeInTheDocument();
     expect(schedulingApi.getSchedule).not.toHaveBeenCalled();
   });

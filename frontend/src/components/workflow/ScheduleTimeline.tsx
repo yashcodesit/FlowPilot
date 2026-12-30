@@ -1,188 +1,216 @@
-import React from 'react';
-import { Clock, Calendar, CheckCircle2 } from 'lucide-react';
-import { WorkflowScheduleItem } from '../../types/schedule';
-import { ScheduledTaskItem } from '../../types/proposal';
+import { useState } from 'react';
+import { CalendarDays, GitBranch, ArrowRight, Pencil, Diamond } from 'lucide-react';
+import { DependencyGraph, type GraphNode } from './DependencyGraph';
+import { Modal } from '../common/Modal';
+import { Button } from '../common/Button';
+import type { CalendarSettings, PlanSchedule, Timing } from '../../types/schedule';
+import type { TaskStatus } from '../../types/task';
+import { localDate } from './calendar';
+import './timeline.css';
 
-interface ScheduleTimelineProps {
-  schedule: Array<WorkflowScheduleItem | ScheduledTaskItem>;
-  totalDurationHours: number;
-  deadlineWarning?: string | null;
+function dateLabel(value?: string | null) {
+  if (!value) return '—';
+  return new Date(value + 'T00:00:00').toLocaleDateString(undefined, {
+    day: 'numeric', month: 'short', year: 'numeric',
+  });
 }
 
-export const ScheduleTimeline: React.FC<ScheduleTimelineProps> = ({
-  schedule,
-  totalDurationHours,
-  deadlineWarning,
-}) => {
-  if (!schedule || !schedule.length) {
-    return (
-      <div
-        className="card"
-        style={{
-          padding: '2rem',
-          textAlign: 'center',
-          color: 'var(--text-tertiary)',
-        }}
-      >
-        No schedule timeline generated yet.
-      </div>
-    );
+export function CalendarFields({ value, change, disabled }: {
+  value: CalendarSettings;
+  change: (settings: CalendarSettings) => void;
+  disabled?: boolean;
+}) {
+  return <fieldset className="plan-calendar" disabled={disabled}>
+    <label>Start date<input className="form-input" type="date" required value={value.start_date}
+      onChange={e => change({ ...value, start_date: e.target.value })} /></label>
+    <label>Deadline (optional)<input className="form-input" type="date" min={value.start_date} value={value.deadline || ''}
+      onChange={e => change({ ...value, deadline: e.target.value || null })} /></label>
+    <label>People<input className="form-input" type="number" required min={1} value={value.team_size || ''}
+      onChange={e => change({ ...value, team_size: Number(e.target.value) })} /></label>
+    <label>Hours per person per day<input className="form-input" type="number" required min={0.1} max={24} step="any"
+      value={value.hours_per_day || ''} onChange={e => change({ ...value, hours_per_day: Number(e.target.value) })} /></label>
+    <div className="workdays" role="group" aria-label="Working days">
+      <strong>Working days</strong>
+      {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, index) => {
+        const chosen = value.working_days.includes(index);
+        return <button type="button" key={day} aria-pressed={chosen} disabled={chosen && value.working_days.length === 1}
+          onClick={() => change({ ...value, working_days: chosen
+            ? value.working_days.filter(i => i !== index) : [...value.working_days, index].sort() })}>{day}</button>;
+      })}
+    </div>
+  </fieldset>;
+}
+
+interface Props {
+  children?: React.ReactNode;
+  nodes: GraphNode[];
+  plan: PlanSchedule | null;
+  onEdit: (id: GraphNode['id']) => void;
+  onAdjust: (settings: CalendarSettings, apply: boolean) => Promise<PlanSchedule>;
+  onStatus?: (id: number, status: TaskStatus) => Promise<void>;
+  onRetry?: () => void;
+}
+
+function verdict(plan: PlanSchedule) {
+  if (!plan.schedule.length) return 'No tasks scheduled';
+  if (plan.fits == null) return 'No deadline';
+  return plan.fits ? 'Fits' : "Doesn't fit";
+}
+
+function AdjustPlan({ plan, nodes, onAdjust, close }: Pick<Props, 'nodes' | 'onAdjust'> & {
+  plan: PlanSchedule; close: () => void;
+}) {
+  const [settings, setSettings] = useState(plan.schedule_settings!);
+  const [preview, setPreview] = useState<PlanSchedule | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  function change(next: CalendarSettings) {
+    setSettings(next);
+    setPreview(null);
+    setError('');
   }
+  async function submit(apply: boolean) {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await onAdjust(settings, apply);
+      if (apply) close();
+      else setPreview(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not calculate this change.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Modal isOpen title="Adjust your plan" onClose={() => !busy && close()}>
+    <form onSubmit={e => { e.preventDefault(); void submit(false); }}>
+      <CalendarFields value={settings} change={change} disabled={busy} />
+      <details className="plan-cuts">
+        <summary>Set aside optional tasks</summary>
+        <p>Choose work you can skip. You can restore it here later. Keep prerequisites for tasks still in the plan.</p>
+        {nodes.map(node => {
+          const id = String(node.id);
+          const checked = settings.deferred_tasks.includes(id);
+          const needed = nodes.some(other => !settings.deferred_tasks.includes(String(other.id)) && other.dependencies.includes(node.id));
+          return <label key={id}><input type="checkbox" checked={checked}
+            disabled={busy || (!checked && (needed || node.status === 'completed' || settings.deferred_tasks.length === nodes.length - 1))}
+            onChange={() => change({ ...settings, deferred_tasks: checked
+              ? settings.deferred_tasks.filter(ref => ref !== id) : [...settings.deferred_tasks, id] })} />
+            {node.label}{needed && !checked ? ' (required)' : ''}
+          </label>;
+        })}
+      </details>
+      {preview && <div className="plan-preview" role="status">
+        <strong>{verdict(preview)}</strong>
+        <p>{dateLabel(plan.finish_date)} → {dateLabel(preview.finish_date)}</p>
+        <p>{preview.working_days_required} working days · {preview.total_work_hours} hours of work</p>
+      </div>}
+      {error && <p role="alert">{error}</p>}
+      <div className="plan-actions">
+        <Button type="button" variant="outline" disabled={busy} onClick={close}>Cancel</Button>
+        <Button type="submit" disabled={busy} variant={preview ? 'secondary' : 'primary'}>Preview changes</Button>
+        {preview && <Button type="button" isLoading={busy} onClick={() => submit(true)}>Apply changes</Button>}
+      </div>
+    </form>
+  </Modal>;
+}
 
-  const maxHour = Math.max(totalDurationHours, 1);
+function TaskState({ node, onStatus }: { node: GraphNode; onStatus: NonNullable<Props['onStatus']> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return <div>
+    <select aria-label={'Status of ' + node.label} className="form-select" value={node.status} disabled={busy}
+      onChange={async e => {
+        setBusy(true);
+        setError('');
+        try { await onStatus(Number(node.id), e.target.value as TaskStatus); }
+        catch (err) { setError(err instanceof Error ? err.message : 'Could not change status.'); }
+        finally { setBusy(false); }
+      }}>
+      <option value="pending">Pending</option><option value="in_progress">In progress</option>
+      <option value="blocked">Blocked</option><option value="completed">Completed</option>
+    </select>
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
 
-  return (
-    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* Schedule Summary Banner */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '1rem',
-          paddingBottom: '1rem',
-          borderBottom: '1px solid var(--border-subtle)',
-        }}
-      >
-        <div>
-          <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
-            <Calendar size={18} style={{ color: 'var(--primary)' }} />
-            Earliest finish time
-          </h4>
-          <p style={{ fontSize: '0.8125rem' }}>
-            Each task starts as soon as its prerequisites finish. Overlapping tasks can shorten the time needed to finish the plan.
-          </p>
-        </div>
+const dayNumber = (day: string) => Date.parse(day + 'T00:00:00Z') / 86400000;
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.625rem',
-            padding: '0.5rem 1rem',
-            backgroundColor: 'var(--bg-tertiary)',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border-medium)',
-          }}
-        >
-          <Clock size={16} style={{ color: '#a8a8a8' }} />
-          <span style={{ fontSize: '0.875rem', fontWeight: 600 }}>
-            Total Elapsed Time:{' '}
-            <span style={{ color: '#a8a8a8', fontFamily: 'var(--font-mono)' }}>
-              {totalDurationHours.toFixed(1)} hrs
-            </span>
-          </span>
+export function ScheduleTimeline({ nodes, plan, onEdit, onAdjust, onStatus, onRetry, children }: Props) {
+  const [graph, setGraph] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
+  const settings = plan?.schedule_settings;
+  const today = localDate();
+  const workday = settings?.working_days.includes((dayNumber(today) + 3) % 7);
+  const byId = new Map(nodes.map(node => [String(node.id), node]));
+  const timings = new Map<string, Timing>();
+  for (const row of plan?.schedule ?? []) timings.set(String(row.task_id ?? row.task_ref), row);
+  const ordered = [...timings.keys()].map(id => byId.get(id)).filter((node): node is GraphNode => !!node);
+  const rows = [...ordered, ...nodes.filter(node => !timings.has(String(node.id)))];
+  const current = rows.filter(node => {
+    const row = timings.get(String(node.id));
+    return workday && row?.start_date && row.finish_date && row.start_date <= today && today <= row.finish_date &&
+      node.status !== 'completed' && node.status !== 'blocked';
+  });
+  const first = settings ? dayNumber(settings.start_date) : 0;
+  const span = plan?.finish_date ? Math.max(1, dayNumber(plan.finish_date) - first + 1) : 1;
+  const missing = nodes.some(node => node.estimated_hours == null);
+  if (!nodes.length) return <p>No tasks yet. Add a task to start planning.</p>;
+  return <section className="plan" aria-label="Project schedule">
+    {plan && settings ? <>
+      <div className="plan-summary">
+        <div><span>Deadline · {settings.deadline ? dateLabel(settings.deadline) : 'Open'}</span>
+          <h2>{verdict(plan)}</h2></div>
+        <div><span>Estimated finish</span><h3>{dateLabel(plan.finish_date)}</h3>
+          <p>{plan.working_days_required} working days · {plan.total_work_hours}h of work</p></div>
+        <div><span>Today · {dateLabel(today)}</span>
+          {current.length ? current.map(node => <button key={node.id} className="today-task" onClick={() => onEdit(node.id)}>
+            {node.label}<ArrowRight size={15} /></button>) : <p>No open tasks scheduled today.</p>}
         </div>
       </div>
-
-      {/* Deadline Feasibility Warning */}
-      {deadlineWarning && (
-        <div
-          style={{
-            padding: '0.75rem 1rem',
-            backgroundColor: 'rgba(150, 150, 150, 0.12)',
-            border: '1px solid rgba(150, 150, 150, 0.3)',
-            borderRadius: 'var(--radius-md)',
-            color: '#c2c2c2',
-            fontSize: '0.8125rem',
-            lineHeight: 1.4,
-          }}
-        >
-          {deadlineWarning}
-        </div>
-      )}
-
-      {/* Timeline Gantt-Style Bar Graph */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.875rem' }}>
-        {schedule.map((item, idx) => {
-          const taskRef = 'task_ref' in item ? item.task_ref : `T#${item.task_id}`;
-          const leftPercent = (item.earliest_start_hour / maxHour) * 100;
-          const widthPercent = Math.max(
-            ((item.earliest_finish_hour - item.earliest_start_hour) / maxHour) * 100,
-            2.5
-          );
-
-          return (
-            <div
-              key={`schedule-item-${idx}`}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.25rem',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  fontSize: '0.8125rem',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span
-                    style={{
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '0.75rem',
-                      color: 'var(--text-tertiary)',
-                      backgroundColor: 'var(--bg-tertiary)',
-                      padding: '0.1rem 0.4rem',
-                      borderRadius: 'var(--radius-sm)',
-                    }}
-                  >
-                    {taskRef}
-                  </span>
-                  <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
-                    {item.title}
-                  </span>
-                </div>
-                <div style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem', fontFamily: 'var(--font-mono)' }}>
-                  {item.earliest_start_hour.toFixed(1)}h → {item.earliest_finish_hour.toFixed(1)}h ({item.estimated_hours}h)
-                </div>
-              </div>
-
-              {/* Progress Bar Container */}
-              <div
-                style={{
-                  position: 'relative',
-                  height: '14px',
-                  backgroundColor: 'var(--bg-tertiary)',
-                  borderRadius: 'var(--radius-sm)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: `${leftPercent}%`,
-                    width: `${widthPercent}%`,
-                    height: '100%',
-                    background: 'linear-gradient(90deg, #818181 0%, #a8a8a8 100%)',
-                    borderRadius: 'var(--radius-sm)',
-                    boxShadow: '0 0 8px rgba(129, 129, 129, 0.4)',
-                  }}
-                  title={`Start: ${item.earliest_start_hour}h | Finish: ${item.earliest_finish_hour}h`}
-                />
-              </div>
-            </div>
-          );
+      <div className="plan-options">
+        <p>{plan.fits === false ? 'Try more hours per day, a later deadline, or set aside optional tasks.'
+          : settings.team_size + (settings.team_size === 1 ? ' person' : ' people') + ' · ' + settings.hours_per_day + 'h per person per day'}</p>
+        <Button size="sm" variant="secondary" onClick={() => setAdjusting(true)}>Adjust plan</Button>
+      </div>
+      {adjusting && <AdjustPlan plan={plan} nodes={nodes} onAdjust={onAdjust} close={() => setAdjusting(false)} />}
+    </> : missing ? <p>Estimate required. Add hours to each task before calculating the schedule.</p>
+      : <p role="status">{onRetry ? 'Schedule unavailable. ' : 'Updating schedule…'}
+        {onRetry && <button className="btn btn-outline btn-sm" onClick={onRetry}>Retry</button>}</p>}
+    {children}
+    <div className="plan-switch">
+      <button aria-pressed={!graph} onClick={() => setGraph(false)}><CalendarDays size={16} /> Timeline</button>
+      <button aria-pressed={graph} onClick={() => setGraph(true)}><GitBranch size={16} /> Dependency graph</button>
+    </div>
+    {graph ? <>
+      <p>Follow arrows from prerequisites to the work they unlock. Drag to pan or use the zoom controls.</p>
+      <DependencyGraph nodes={nodes} onSelectNode={onEdit} />
+    </> : <>
+      <p>Critical tasks have no spare time. A delay moves the estimated finish. Select a task to edit it.</p>
+      <div className="plan-rows">
+        {rows.map(node => {
+          const row = timings.get(String(node.id));
+          const skipped = settings?.deferred_tasks.includes(String(node.id));
+          const dated = row?.start_date && row.finish_date;
+          return <div className="plan-row" key={node.id}>
+            <button type="button" onClick={() => onEdit(node.id)}>
+              <span><strong>{node.label}</strong> <Pencil size={13} aria-hidden="true" />
+                <small>{node.estimated_hours == null ? 'Estimate required' : node.estimated_hours + 'h estimate'}
+                  {settings && settings.team_size > 1 && row?.worker && ' · Person ' + row.worker}
+                  {row?.is_critical ? <b><Diamond size={11} fill="currentColor" /> Critical</b> :
+                    row?.slack_hours != null && ' · ' + row.slack_hours + 'h slack'}</small>
+              </span>
+              <span>{skipped ? 'Set aside' : dated ? <>
+                {dateLabel(row.start_date)}{row.start_date !== row.finish_date && ' – ' + dateLabel(row.finish_date)}
+                <span className="plan-track"><i className={row.is_critical ? 'critical' : ''}
+                  style={{ marginLeft: (dayNumber(row.start_date!) - first) / span * 100 + '%',
+                    width: (dayNumber(row.finish_date!) - dayNumber(row.start_date!) + 1) / span * 100 + '%' }} /></span>
+              </> : 'Unscheduled'}</span>
+            </button>
+            {onStatus && !skipped && <TaskState node={node} onStatus={onStatus} />}
+          </div>;
         })}
       </div>
-
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          fontSize: '0.75rem',
-          color: 'var(--text-tertiary)',
-          paddingTop: '0.5rem',
-        }}
-      >
-        <CheckCircle2 size={14} style={{ color: 'var(--status-completed)' }} />
-        <span>If you work alone, allow time for every task, including those shown side by side.</span>
-      </div>
-    </div>
-  );
-};
+    </>}
+  </section>;
+}

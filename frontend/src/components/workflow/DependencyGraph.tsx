@@ -332,7 +332,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
   // ============================================================================
   // PHASE 2: Viewport Centering, Auto-Fit, and Responsive Resizing
   // ============================================================================
-  const fitToScreen = useCallback(() => {
+  const fitToScreen = useCallback((readable = false) => {
     const container = containerRef.current;
     if (!container || !layout.width || !layout.height) return;
 
@@ -346,18 +346,18 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
     const scaleX = availW / layout.width;
     const scaleY = availH / layout.height;
     // Allow zooming down to 0.08 so deep multi-level workflows (10-20 tasks) fit entirely within container
-    const fitZoom = Math.min(1.15, Math.max(0.08, Math.min(scaleX, scaleY)));
+    const fitZoom = Math.min(1.15, Math.max(readable ? 0.95 : 0.08, Math.min(scaleX, scaleY)));
 
     const centeredX = (cWidth - layout.width * fitZoom) / 2;
     const centeredY = (cHeight - layout.height * fitZoom) / 2;
 
     setZoom(Number(fitZoom.toFixed(3)));
-    setPan({ x: Math.round(centeredX), y: Math.round(centeredY) });
+    setPan({ x: Math.round(readable ? Math.max(0, centeredX) : centeredX), y: Math.round(readable ? Math.max(48, centeredY) : centeredY) });
   }, [layout.width, layout.height]);
 
   // Auto-fit on initial load and node changes
   useEffect(() => {
-    fitToScreen();
+    fitToScreen(true);
   }, [fitToScreen]);
 
   // Re-fit on container resize
@@ -367,7 +367,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
 
     const observer = new ResizeObserver(() => {
       if (container.clientWidth > 0 && container.clientHeight > 0) {
-        fitToScreen();
+        fitToScreen(true);
       }
     });
 
@@ -563,7 +563,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
         </button>
         <button
           className="btn btn-ghost btn-sm"
-          onClick={fitToScreen}
+          onClick={() => fitToScreen()}
           title="Fit to Screen"
           aria-label="Fit to Screen"
         >

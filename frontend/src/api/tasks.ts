@@ -26,8 +26,8 @@ export const tasksApi = {
     return response.data;
   },
 
-  update: async (workflowId: number, taskId: number, taskData: TaskUpdateRequest): Promise<Task> => {
-    const response = await apiClient.patch<Task>(`/workflows/${workflowId}/tasks/${taskId}`, taskData);
+  update: async (workflowId: number, taskId: number, taskData: TaskUpdateRequest, signal?: AbortSignal): Promise<Task> => {
+    const response = await apiClient.patch<Task>(`/workflows/${workflowId}/tasks/${taskId}`, taskData, { signal });
     return response.data;
   },
 

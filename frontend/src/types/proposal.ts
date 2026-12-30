@@ -1,3 +1,4 @@
+import type { CalendarSettings, Timing, PlanSchedule } from './schedule';
 import { TaskPriority, TaskStatus } from './task';
 
 export interface GeneratedTaskProposal {
@@ -10,12 +11,13 @@ export interface GeneratedTaskProposal {
 }
 
 export interface WorkflowProposal {
+  schedule_settings?: CalendarSettings;
   title: string;
   description: string | null;
   tasks: GeneratedTaskProposal[];
 }
 
-export interface ScheduledTaskItem {
+export interface ScheduledTaskItem extends Timing {
   task_ref: string;
   temporary_id: number;
   title: string;
@@ -25,7 +27,7 @@ export interface ScheduledTaskItem {
   earliest_finish_hour: number;
 }
 
-export interface WorkflowGenerationResponse {
+export interface WorkflowGenerationResponse extends PlanSchedule {
   proposal: WorkflowProposal;
   schedule: ScheduledTaskItem[];
   total_duration_hours: number;
@@ -36,7 +38,10 @@ export interface WorkflowGenerationResponse {
 
 export interface WorkflowGenerateRequest {
   goal: string;
-  deadline_days?: number | null;
+  deadline?: string | null;
+  start_date?: string;
+  team_size?: number;
+  working_days?: number[];
   hours_per_day?: number | null;
   experience_level?: 'beginner' | 'intermediate' | 'advanced';
   additional_context?: string | null;

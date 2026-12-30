@@ -1,14 +1,41 @@
-export interface WorkflowScheduleItem {
+export interface CalendarSettings {
+  start_date: string;
+  deadline: string | null;
+  working_days: number[];
+  team_size: number;
+  hours_per_day: number;
+  deferred_tasks: string[];
+}
+
+export interface Timing {
+  start_date?: string;
+  finish_date?: string;
+  slack_hours?: number;
+  is_critical?: boolean;
+  worker?: number;
+  earliest_start_hour: number;
+  earliest_finish_hour: number;
+  task_id?: number;
+  task_ref?: string;
+}
+
+export interface PlanSchedule {
+  schedule_settings?: CalendarSettings;
+  schedule: Timing[];
+  finish_date?: string | null;
+  fits?: boolean | null;
+  working_days_required?: number;
+  total_work_hours?: number;
+}
+
+export interface WorkflowScheduleItem extends Timing {
   task_id: number;
-  task_ref?: string; // present when schedule is from a committed workflow
   title: string;
   estimated_hours: number;
   depends_on: number[];
-  earliest_start_hour: number;
-  earliest_finish_hour: number;
 }
 
-export interface WorkflowScheduleResponse {
+export interface WorkflowScheduleResponse extends PlanSchedule {
   workflow_id: number;
   workflow_title: string;
   schedule: WorkflowScheduleItem[];

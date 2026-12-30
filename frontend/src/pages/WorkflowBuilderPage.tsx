@@ -1,4 +1,6 @@
-import { WorkflowPath, groupByPrerequisites } from '../components/workflow/WorkflowPath';
+import { TaskEditor } from '../components/workflow/TaskEditor';
+import { schedulingApi } from '../api/scheduling';
+import type { CalendarSettings } from '../types/schedule';
 import { PlanningChat } from '../components/workflow/PlanningChat';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -6,28 +8,25 @@ import {
   Sparkles,
   ArrowRight,
   Plus,
-  Trash2,
   CheckCircle,
   AlertTriangle,
-  RotateCcw,
 } from 'lucide-react';
 import { generationApi } from '../api/generation';
 import { proposalsApi } from '../api/proposals';
 import {
-  GeneratedTaskProposal,
   WorkflowGenerateRequest,
   WorkflowGenerationResponse,
   WorkflowProposal,
 } from '../types/proposal';
-import { TaskPriority } from '../types/task';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
 import { Input } from '../components/common/Input';
 import { Textarea } from '../components/common/Textarea';
 import { Modal } from '../components/common/Modal';
 import { ErrorAlert } from '../components/common/ErrorAlert';
-import { DependencyGraph, GraphNode } from '../components/workflow/DependencyGraph';
-import { ScheduleTimeline } from '../components/workflow/ScheduleTimeline';
+import type { GraphNode } from '../components/workflow/DependencyGraph';
+import { localDate } from '../components/workflow/calendar';
+import { ScheduleTimeline, CalendarFields } from '../components/workflow/ScheduleTimeline';
 
 const EXAMPLE_PROMPTS = [
   'Build and deploy a responsive portfolio website with Next.js, contact form, SEO optimization, and Vercel hosting.',
@@ -44,8 +43,10 @@ export const WorkflowBuilderPage: React.FC = () => {
 
   // Form State
   const [goal, setGoal] = useState('');
-  const [deadlineDays, setDeadlineDays] = useState<number | ''>('');
-  const [hoursPerDay, setHoursPerDay] = useState<number | ''>(4);
+  const [calendar, setCalendar] = useState<CalendarSettings>(() => ({
+    start_date: localDate(), deadline: null, team_size: 1, hours_per_day: 4,
+    working_days: [0, 1, 2, 3, 4], deferred_tasks: [],
+  }));
   const [experienceLevel, setExperienceLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
   const [additionalContext, setAdditionalContext] = useState('');
 
@@ -53,7 +54,7 @@ export const WorkflowBuilderPage: React.FC = () => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationResponse, setGenerationResponse] = useState<WorkflowGenerationResponse | null>(null);
   const [editableProposal, setEditableProposal] = useState<WorkflowProposal | null>(null);
-  const [expandedTask, setExpandedTask] = useState<string | null>(null);
+  const [editing, setEditing] = useState<GraphNode | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Commit Modal State
@@ -85,15 +86,14 @@ export const WorkflowBuilderPage: React.FC = () => {
 
     const payload: WorkflowGenerateRequest = {
       goal: goal.trim(),
-      deadline_days: deadlineDays ? Number(deadlineDays) : null,
-      hours_per_day: hoursPerDay ? Number(hoursPerDay) : null,
+      ...calendar,
       experience_level: experienceLevel,
       additional_context: additionalContext.trim() || null,
     };
 
     try {
       const response = await generationApi.generate(payload);
-      setExpandedTask(null);
+      document.documentElement.scrollTop = 0;
       setGenerationResponse(response);
       setEditableProposal(response.proposal);
     } catch (err) {
@@ -103,13 +103,14 @@ export const WorkflowBuilderPage: React.FC = () => {
     }
   };
 
-  // Editing Proposed Tasks
-  const handleUpdateTask = (index: number, updatedFields: Partial<GeneratedTaskProposal>) => {
-    if (!editableProposal) return;
-    const newTasks = [...editableProposal.tasks];
-    newTasks[index] = { ...newTasks[index], ...updatedFields };
-    setEditableProposal({ ...editableProposal, tasks: newTasks });
-  };
+  async function preview(next: WorkflowProposal, apply: boolean) {
+    const result = await schedulingApi.preview(next);
+    if (apply) {
+      setGenerationResponse(result);
+      setEditableProposal(result.proposal);
+    }
+    return result;
+  }
 
   const handleAddTask = () => {
     if (!editableProposal || editableProposal.tasks.length >= MAX_PROPOSAL_TASKS) return;
@@ -117,47 +118,9 @@ export const WorkflowBuilderPage: React.FC = () => {
     let nextIndex = 1;
     while (refs.has(`T${nextIndex}`)) nextIndex++;
     const newRef = `T${nextIndex}`;
-    const newTask: GeneratedTaskProposal = {
-      ref: newRef,
-      title: `New Task ${nextIndex}`,
-      description: '',
-      priority: 'medium',
-      estimated_hours: 2.0,
-      depends_on: [],
-    };
-    setEditableProposal({ ...editableProposal, tasks: [...editableProposal.tasks, newTask] });
+    setEditing({ id: newRef, label: 'New Task ' + nextIndex, priority: 'medium', estimated_hours: 2, dependencies: [] });
   };
 
-  const handleDeleteTask = (index: number) => {
-    if (!editableProposal || editableProposal.tasks.length <= 1) {
-      setError('A workflow must contain at least one task.');
-      return;
-    }
-    const taskToDelete = editableProposal.tasks[index];
-    // Remove task and clean up dependencies on this task
-    const newTasks = editableProposal.tasks
-      .filter((_, idx) => idx !== index)
-      .map((t) => ({
-        ...t,
-        depends_on: t.depends_on.filter((dep) => dep !== taskToDelete.ref),
-      }));
-    setEditableProposal({ ...editableProposal, tasks: newTasks });
-  };
-
-  const handleToggleDependency = (taskIndex: number, prereqRef: string) => {
-    if (!editableProposal) return;
-    const targetTask = editableProposal.tasks[taskIndex];
-    if (targetTask.ref === prereqRef) return; // Self dependency prevented
-
-    const hasDep = targetTask.depends_on.includes(prereqRef);
-    const newDeps = hasDep
-      ? targetTask.depends_on.filter((d) => d !== prereqRef)
-      : [...targetTask.depends_on, prereqRef];
-
-    handleUpdateTask(taskIndex, { depends_on: newDeps });
-  };
-
-  // Commit Approved Proposal to Database
   const handleCommitProposal = async () => {
     if (!editableProposal) return;
 
@@ -189,36 +152,74 @@ export const WorkflowBuilderPage: React.FC = () => {
     }));
   }, [editableProposal]);
 
-  function editFromPath(ref: string) {
-    setExpandedTask(ref);
-    requestAnimationFrame(() => {
-      const editor = document.getElementById('task-' + ref);
-      editor?.scrollIntoView?.({ block: 'center' });
-      editor?.querySelector('textarea')?.focus({ preventScroll: true });
-    });
-  }
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-      <header>
-        <h1>{editableProposal ? 'Review your workflow' : 'Plan a workflow'}</h1>
-        <p>{editableProposal ? 'Open a step to see what it needs and what it unlocks. You can edit the plan before saving.' : 'Tell us the outcome you want. We’ll map the steps, show what can happen together, and estimate the work.'}</p>
-      </header>
-
-      <ErrorAlert message={error || ''} onDismiss={() => setError(null)} />
-
+  const chat = (
       <PlanningChat
         reviewing={!!editableProposal}
         context={JSON.stringify({
-          goal, deadlineDays, hoursPerDay, experienceLevel, additionalContext,
+          goal, calendar: editableProposal?.schedule_settings ?? calendar, experienceLevel, additionalContext,
           title: editableProposal?.title,
           overview: editableProposal?.description,
           tasks: editableProposal?.tasks.map(({ description, ...task }) => ({ ...task, description: description?.slice(0, 250) })),
         }).slice(0, 32000)}
       />
+  );
+  const existing = editing && graphNodes.some(node => node.id === editing.id);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+      <header>
+        <h1>{editableProposal?.title || 'Plan a workflow'}</h1>
+        <p>{editableProposal ? 'Unsaved draft' : 'Tell us the outcome you want. We’ll map the steps, show what can happen together, and estimate the work.'}</p>
+      </header>
 
-      {/* Step 1: Prompt Input Form (Only if no proposal is currently active or user wants to re-prompt) */}
-      {!editableProposal ? (
+      <ErrorAlert message={error || ''} onDismiss={() => setError(null)} />
+
+      {editableProposal && (
+        <div className="plan">
+          <ScheduleTimeline nodes={graphNodes} plan={generationResponse}
+            onEdit={id => setEditing(graphNodes.find(node => node.id === id) ?? null)}
+            onAdjust={(settings, apply) => preview({ ...editableProposal, schedule_settings: settings }, apply)}>
+            <div className="plan-actions">
+              <Button variant="outline" onClick={() => {
+                if (!window.confirm('Discard this unsaved draft and return to your brief?')) return;
+                setEditableProposal(null);
+                setGenerationResponse(null);
+                setError(null);
+              }}>
+                Start over
+              </Button>
+              <Button variant="secondary" leftIcon={<Plus size={16} />} onClick={handleAddTask}
+                disabled={graphNodes.length >= MAX_PROPOSAL_TASKS}>Add Task</Button>
+              <Button disabled={!editableProposal.title.trim()} onClick={() => setIsCommitModalOpen(true)}>Save workflow</Button>
+            </div>
+          </ScheduleTimeline>
+          <details>
+            <summary>Edit project details</summary>
+            <Input label="Workflow title" value={editableProposal.title} maxLength={200}
+              onChange={e => setEditableProposal({ ...editableProposal, title: e.target.value })} />
+            <Textarea label="Description" maxLength={1000} value={editableProposal.description ?? ''}
+              onChange={e => setEditableProposal({ ...editableProposal, description: e.target.value })} />
+          </details>
+          {editing && <TaskEditor node={editing} nodes={graphNodes} onClose={() => setEditing(null)}
+            onSave={async (fields, depends_on) => {
+              const updated = { ...fields, ref: String(editing.id), depends_on };
+              const tasks = existing ? editableProposal.tasks.map(task => task.ref === editing.id ? updated : task)
+                : [...editableProposal.tasks, updated];
+              await preview({ ...editableProposal, tasks }, true);
+              setEditing(null);
+            }}
+            onDelete={existing && graphNodes.length > 1 ? async () => {
+              const tasks = editableProposal.tasks.filter(task => task.ref !== editing.id)
+                .map(task => ({ ...task, depends_on: task.depends_on.filter(ref => ref !== editing.id) }));
+              const settings = editableProposal.schedule_settings;
+              await preview({ ...editableProposal, tasks, schedule_settings: settings && {
+                ...settings, deferred_tasks: settings.deferred_tasks.filter(ref => ref !== editing.id),
+              } }, true);
+              setEditing(null);
+            } : undefined} />}
+        </div>
+      )}
+      {chat}
+      {!editableProposal && (
         <Card style={{ padding: 'clamp(1rem, 4vw, 2rem)' }}>
           <form onSubmit={handleGenerate}>
             <div style={{ marginBottom: '1.5rem' }}>
@@ -380,47 +381,13 @@ export const WorkflowBuilderPage: React.FC = () => {
 
             <section aria-label="Project details">
               <h3>Project details</h3>
-              <p style={{ marginBlock: '.4rem 1rem' }}>Optional. Use these to fit the plan to your time and experience.</p>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
-                gap: '1rem',
-                paddingTop: '1.25rem',
-                borderTop: '1px solid var(--border-subtle)',
-                marginBottom: '1.5rem',
-              }}
-            >
-              <Input
-                label="Finish within (days)"
-                type="number"
-                min={1}
-                max={365}
-                placeholder="e.g. 14"
-                value={deadlineDays}
-                onChange={(e) => setDeadlineDays(e.target.value === '' ? '' : Number(e.target.value))}
-                disabled={isGenerating}
-                hint="Leave blank for an open-ended plan"
-              />
-
-              <Input
-                label="Hours available per day"
-                type="number"
-                min={0.1}
-                max={24}
-                step="any"
-                placeholder="e.g. 4.0"
-                value={hoursPerDay}
-                onChange={(e) => setHoursPerDay(e.target.value === '' ? '' : Number(e.target.value))}
-                disabled={isGenerating}
-                hint="Enter focused work time only"
-              />
+              <CalendarFields value={calendar} change={setCalendar} disabled={isGenerating} />
 
               <div className="form-group">
                 <label htmlFor="experience-level" className="form-label">Experience level</label>
                 <select id="experience-level"
                   value={experienceLevel}
-                  onChange={(e) => setExperienceLevel(e.target.value as any)}
+                  onChange={(e) => setExperienceLevel(e.target.value as typeof experienceLevel)}
                   className="form-select"
                   disabled={isGenerating}
                 >
@@ -430,13 +397,6 @@ export const WorkflowBuilderPage: React.FC = () => {
                 </select>
                 <p className="form-hint">Beginners get smaller steps.</p>
               </div>
-            </div>
-
-            {deadlineDays && hoursPerDay ? (
-              <p role="status" style={{ marginBottom: '1rem' }}>
-                You have {Number((deadlineDays * hoursPerDay).toFixed(2))} hours available over {deadlineDays} {deadlineDays === 1 ? 'day' : 'days'}.
-              </p>
-            ) : null}
             <div style={{ marginBottom: '1.75rem' }}>
               <Textarea
                 rows={3}
@@ -473,294 +433,7 @@ export const WorkflowBuilderPage: React.FC = () => {
             </div>
           </form>
         </Card>
-      ) : (
-        /* Step 2: Human Review, Editing, and Approval Stage */
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }} className="animate-fade-in">
-          {/* Header Action Bar */}
-          <div
-            className="card"
-            style={{
-              padding: '1.25rem 1.5rem',
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '1rem',
-              backgroundColor: 'var(--bg-glass)',
-              borderColor: 'var(--border-medium)',
-            }}
-          >
-            <div>
-              <span
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: '0.75rem',
-                  color: '#969696',
-                  backgroundColor: 'rgba(150, 150, 150, 0.12)',
-                  padding: '0.15rem 0.5rem',
-                  borderRadius: 'var(--radius-sm)',
-                  fontWeight: 600,
-                }}
-              >
-                Unsaved draft
-              </span>
-              <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-                You can change the title, tasks, and time estimates below.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setEditableProposal(null);
-                  setGenerationResponse(null);
-                }}
-                leftIcon={<RotateCcw size={15} />}
-              >
-                Discard & Start Over
-              </Button>
-
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setIsCommitModalOpen(true)}
-                leftIcon={<CheckCircle size={16} />}
-                disabled={isCommitting || !groupByPrerequisites(graphNodes)}
-              >
-                Save workflow
-              </Button>
-            </div>
-          </div>
-
-          <section>
-            <h2>{editableProposal.title}</h2>
-            <p style={{ marginTop: '.5rem', lineHeight: 1.7 }}>{editableProposal.description}</p>
-          </section>
-          <WorkflowPath nodes={graphNodes} onEdit={editFromPath} />
-          <details className="builder-disclosure">
-            <summary>See how tasks depend on each other</summary>
-            <DependencyGraph nodes={graphNodes} />
-          </details>
-
-
-          <details className="builder-disclosure">
-            <summary>Edit workflow title and overview</summary>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <Input
-                label="Workflow Title"
-                value={editableProposal.title}
-                onChange={(e) => setEditableProposal({ ...editableProposal, title: e.target.value })}
-                required
-              />
-              <Textarea
-                label="Workflow Description"
-                rows={2}
-                value={editableProposal.description || ''}
-                onChange={(e) =>
-                  setEditableProposal({ ...editableProposal, description: e.target.value || null })
-                }
-              />
-            </div>
-          </details>
-
-          {/* Editable Task List */}
-          <div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: '1rem',
-              }}
-            >
-              <h4>Proposed Tasks ({editableProposal.tasks.length})</h4>
-              <Button variant="secondary" size="sm" onClick={handleAddTask} disabled={editableProposal.tasks.length >= MAX_PROPOSAL_TASKS} leftIcon={<Plus size={15} />}>
-                Add Task
-              </Button>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              {editableProposal.tasks.map((task, index) => (
-                <Card
-                  key={task.ref}
-                  style={{
-                    padding: '1.25rem',
-                    border: '1px solid var(--border-medium)',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      justifyContent: 'space-between',
-                      gap: '1rem',
-                      marginBottom: '0.875rem',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: 1 }}>
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: '0.8125rem',
-                          fontWeight: 700,
-                          color: '#a8a8a8',
-                          backgroundColor: 'var(--bg-tertiary)',
-                          padding: '0.2rem 0.5rem',
-                          borderRadius: 'var(--radius-sm)',
-                        }}
-                      >
-                        {task.ref}
-                      </span>
-                      <input
-                        className="form-input"
-                        style={{ fontWeight: 600, fontSize: '0.95rem' }}
-                        aria-label={`Title for ${task.ref}`}
-                        value={task.title}
-                        onChange={(e) => handleUpdateTask(index, { title: e.target.value })}
-                        placeholder="Task title"
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteTask(index)}
-                      className="btn btn-ghost btn-sm"
-                      style={{ color: '#939393' }}
-                      title="Delete task"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-
-                  <button type="button" className="btn btn-outline btn-sm"
-                    aria-expanded={expandedTask === task.ref}
-                    onClick={() => setExpandedTask(expandedTask === task.ref ? null : task.ref)}>
-                    {expandedTask === task.ref ? 'Hide details' : 'Edit details'} · {task.estimated_hours}h
-                  </button>
-                  {expandedTask === task.ref && <div className="task-details" id={`task-${task.ref}`}>
-                    <div style={{ marginBottom: '0.875rem' }}>
-                      <label className="form-label" htmlFor={'instructions-' + task.ref}>What to do and how to know it’s done</label>
-                      <textarea
-                        id={'instructions-' + task.ref}
-                        rows={4}
-                        className="form-textarea"
-                        style={{ fontSize: '0.8125rem' }}
-                        value={task.description || ''}
-                        onChange={(e) => handleUpdateTask(index, { description: e.target.value || null })}
-                        placeholder="Task description and deliverables..."
-                      />
-                    </div>
-
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
-                        gap: '0.75rem',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <div>
-                        <label style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', display: 'block', marginBottom: '0.25rem' }}>
-                          Priority
-                        </label>
-                        <select
-                          aria-label={`Priority for ${task.ref}`}
-                          value={task.priority}
-                          onChange={(e) => handleUpdateTask(index, { priority: e.target.value as TaskPriority })}
-                          className="form-select"
-                          style={{ fontSize: '0.8125rem', padding: '0.35rem 0.6rem' }}
-                        >
-                          <option value="low">Low</option>
-                          <option value="medium">Medium</option>
-                          <option value="high">High</option>
-                          <option value="urgent">Urgent</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', display: 'block', marginBottom: '0.25rem' }}>
-                          Estimated Duration (Hours)
-                        </label>
-                        <input
-                          type="number"
-                          min={0.1}
-                          max={10000}
-                          step="any"
-                          aria-label={`Estimated hours for ${task.ref}`}
-                          className="form-input"
-                          style={{ fontSize: '0.8125rem', padding: '0.35rem 0.6rem' }}
-                          value={task.estimated_hours}
-                          onChange={(e) =>
-                            handleUpdateTask(index, { estimated_hours: Math.max(0.1, parseFloat(e.target.value) || 1) })
-                          }
-                        />
-                      </div>
-
-                      {/* Prerequisite Dependencies Multi-Select */}
-                      <div style={{ gridColumn: '1 / -1' }}>
-                        <label style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', display: 'block', marginBottom: '0.25rem' }}>
-                          What needs to be finished before this task?
-                        </label>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem' }}>
-                          {editableProposal.tasks
-                            .filter((other) => other.ref !== task.ref)
-                            .map((other) => {
-                              const isSelected = task.depends_on.includes(other.ref);
-                              return (
-                                <button
-                                  key={other.ref}
-                                  aria-pressed={isSelected}
-                                  type="button"
-                                  onClick={() => handleToggleDependency(index, other.ref)}
-                                  style={{
-                                    fontSize: '0.75rem',
-                                    padding: '0.2rem 0.5rem',
-                                    borderRadius: 'var(--radius-sm)',
-                                    border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--border-subtle)'}`,
-                                    backgroundColor: isSelected ? 'var(--primary-glow)' : 'var(--bg-tertiary)',
-                                    color: isSelected ? 'white' : 'var(--text-secondary)',
-                                    cursor: 'pointer',
-                                    transition: 'all var(--transition-fast)',
-                                  }}
-                                >
-                                  {isSelected ? '✓ ' : '+ '}
-                                  {other.title || other.ref}
-                                </button>
-                              );
-                            })}
-                          {editableProposal.tasks.length === 1 && (
-                            <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                              This is the only task. It can start immediately.
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>}
-                </Card>
-              ))}
-            </div>
-          </div>
-          {/* Schedule Timeline Preview */}
-          {generationResponse?.proposal === editableProposal ? (
-            <div>
-              <h4 style={{ marginBottom: '0.75rem' }}>Estimated schedule</h4>
-              <ScheduleTimeline
-                schedule={generationResponse.schedule}
-                totalDurationHours={generationResponse.total_duration_hours}
-                deadlineWarning={generationResponse.deadline_warning}
-              />
-            </div>
-          ) : (
-            <p>The schedule will be recalculated when you save your edits.</p>
-          )}
-
-        </div>
       )}
-
-
 
       <Modal
         isOpen={isCommitModalOpen}

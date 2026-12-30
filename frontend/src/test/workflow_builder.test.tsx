@@ -1,3 +1,5 @@
+import { schedulingApi } from '../api/scheduling';
+vi.mock('../api/scheduling', () => ({ schedulingApi: { preview: vi.fn() } }));
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -144,25 +146,24 @@ describe('WorkflowBuilderPage', () => {
     await waitFor(() => {
       expect(screen.getByText(/unsaved draft/i)).toBeInTheDocument();
       expect(screen.getByDisplayValue('Generated Web Store')).toBeInTheDocument();
-      expect(screen.getByDisplayValue('Database Schema Design')).toBeInTheDocument();
-      expect(screen.getByDisplayValue('Implement API Routes')).toBeInTheDocument();
+      expect(screen.getByText('Database Schema Design')).toBeInTheDocument();
+      expect(screen.getByText('Implement API Routes')).toBeInTheDocument();
     });
-
-    expect(screen.getByText('Estimated schedule')).toBeInTheDocument();
-    const taskDetails = screen.getAllByRole('button', { name: /edit details/i });
-    expect(screen.queryByRole('spinbutton', { name: /estimated hours for/i })).toBeNull();
-    fireEvent.click(taskDetails[0]);
-    expect(screen.getAllByRole('spinbutton', { name: /estimated hours for/i })).toHaveLength(1);
-    fireEvent.click(taskDetails[1]);
-    expect(taskDetails[0]).toHaveAttribute('aria-expanded', 'false');
-    expect(taskDetails[1]).toHaveAttribute('aria-expanded', 'true');
-
-    // Test adding a task
-    const addTaskBtn = screen.getByRole('button', { name: /add task/i });
-    fireEvent.click(addTaskBtn);
-
-    expect(screen.queryByText('Estimated schedule')).toBeNull();
+    vi.mocked(schedulingApi.preview).mockImplementation(async proposal => ({
+      proposal, schedule: [], total_duration_hours: 14, deadline_warning: null,
+      planning_assumptions: [], is_persisted: false,
+    }));
+    fireEvent.click(screen.getByRole('button', { name: /Database Schema Design/ }));
+    expect(screen.getByText(/Unlocks · Implement API Routes/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Estimated hours'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save task' }));
+    expect(await screen.findByText('5h estimate')).toBeInTheDocument();
+    expect(schedulingApi.preview).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /add task/i }));
     expect(screen.getByDisplayValue('New Task 2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save task' }));
+    await screen.findByText('New Task 2');
+    expect(schedulingApi.preview).toHaveBeenCalledTimes(2);
 
     // Test approving & committing workflow
     const approveBtn = screen.getByRole('button', { name: /save workflow/i });
@@ -214,7 +215,7 @@ describe('WorkflowBuilderPage', () => {
     const add = (await screen.findByText('Add Task')).closest('button')!;
     expect(add).toBeDisabled();
     fireEvent.click(add);
-    expect(screen.getByText('Proposed Tasks (30)')).toBeInTheDocument();
+    expect(screen.getAllByText('1h estimate')).toHaveLength(30);
   });
 
   it('displays accurate AI provider timeout error message when generation times out', async () => {
