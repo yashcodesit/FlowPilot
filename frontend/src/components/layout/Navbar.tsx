@@ -1,3 +1,4 @@
+import { AccountSettings } from './AccountSettings';
 import { Link, NavLink } from 'react-router-dom';
 import { Sparkles, LayoutDashboard, PlusCircle, LogOut } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -19,6 +20,7 @@ export function Navbar() {
           {isAuthenticated ? (
             <>
               <span className="account-email" title={user?.email}>{user?.email}</span>
+              <AccountSettings />
               <Button variant="ghost" size="sm" onClick={logout} leftIcon={<LogOut size={16} />}>Logout</Button>
             </>
           ) : (

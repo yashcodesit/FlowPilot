@@ -401,3 +401,27 @@ def test_registration_validation_omits_submitted_input(unauthenticated_client):
         assert "marker" not in response.text
         errors = response.json()["detail"]
         assert errors and all(set(error) == {"loc", "msg", "type"} for error in errors)
+
+
+def test_delete_own_account(unauthenticated_client, db_session, sample_user, other_user, sample_workflow, sample_task):
+    from app.models.task_dependency import TaskDependency
+    from app.models.user import User
+
+    client = unauthenticated_client
+    headers = {"Authorization": f"Bearer {create_access_token(subject=sample_user.id)}"}
+    second = Task(workflow_id=sample_workflow.id, title="Follow up")
+    unrelated = Workflow(user_id=other_user.id, title="Keep this")
+    db_session.add_all([second, unrelated])
+    db_session.flush()
+    db_session.add(TaskDependency(task_id=second.id, depends_on_task_id=sample_task.id))
+    db_session.commit()
+    body = {"password": "password123"}
+    assert client.request("DELETE", "/auth/me", json=body).status_code == 401
+    assert client.request("DELETE", "/auth/me", headers=headers, json={"password": "wrong"}).status_code == 403
+    assert client.get("/auth/me", headers=headers).status_code == 200
+    assert client.request("DELETE", "/auth/me", headers=headers, json=body).status_code == 204
+    assert client.get("/auth/me", headers=headers).status_code == 401
+    assert db_session.query(User).one().id == other_user.id
+    assert db_session.query(Workflow).one().id == unrelated.id
+    assert db_session.query(Task).count() == 0
+    assert db_session.query(TaskDependency).count() == 0

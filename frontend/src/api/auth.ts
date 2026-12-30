@@ -23,6 +23,10 @@ export const authApi = {
     return response.data;
   },
 
+  async deleteAccount(password: string): Promise<void> {
+    await apiClient.delete('/auth/me', { data: { password }, ...authRequest });
+  },
+
   getMe: async (): Promise<User> => {
     const response = await apiClient.get<User>('/auth/me', authRequest);
     return response.data;

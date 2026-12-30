@@ -9,7 +9,7 @@ from app.core.rate_limiter import limiter
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.user import TokenResponse, UserLogin, UserRegister, UserResponse
+from app.schemas.user import AccountDeletion, TokenResponse, UserLogin, UserRegister, UserResponse
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -113,3 +113,22 @@ def get_me(
     current_user: User = Depends(get_current_user),
 ) -> User:
     return current_user
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit(RATE_LIMIT_LOGIN)
+def delete_account(
+    request: Request,
+    confirmation: AccountDeletion,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    if not verify_password(confirmation.password, current_user.hashed_password):
+        raise HTTPException(status_code=403, detail="Incorrect password. Please try again.")
+
+    try:
+        db.delete(current_user)
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Could not delete your account.") from exc
