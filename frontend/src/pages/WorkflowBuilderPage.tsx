@@ -1,6 +1,7 @@
 import { TaskEditor } from '../components/workflow/TaskEditor';
 import { schedulingApi } from '../api/scheduling';
-import type { CalendarSettings } from '../types/schedule';
+import { useAuth } from '../context/AuthContext';
+import { useDraft } from '../components/workflow/useDraft';
 import { PlanningChat } from '../components/workflow/PlanningChat';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -15,7 +16,6 @@ import { generationApi } from '../api/generation';
 import { proposalsApi } from '../api/proposals';
 import {
   WorkflowGenerateRequest,
-  WorkflowGenerationResponse,
   WorkflowProposal,
 } from '../types/proposal';
 import { Button } from '../components/common/Button';
@@ -25,7 +25,6 @@ import { Textarea } from '../components/common/Textarea';
 import { Modal } from '../components/common/Modal';
 import { ErrorAlert } from '../components/common/ErrorAlert';
 import type { GraphNode } from '../components/workflow/DependencyGraph';
-import { localDate } from '../components/workflow/calendar';
 import { ScheduleTimeline, CalendarFields } from '../components/workflow/ScheduleTimeline';
 
 const EXAMPLE_PROMPTS = [
@@ -39,21 +38,19 @@ const MAX_GOAL_LENGTH = 5000;
 const GOAL_WARNING_THRESHOLD = 4500;
 
 export const WorkflowBuilderPage: React.FC = () => {
+  const { user } = useAuth();
+  return user ? <Builder key={user.id} userId={user.id} /> : null;
+};
+
+function Builder({ userId }: { userId: number }) {
   const navigate = useNavigate();
-
-  // Form State
-  const [goal, setGoal] = useState('');
-  const [calendar, setCalendar] = useState<CalendarSettings>(() => ({
-    start_date: localDate(), deadline: null, team_size: 1, hours_per_day: 4,
-    working_days: [0, 1, 2, 3, 4], deferred_tasks: [],
-  }));
-  const [experienceLevel, setExperienceLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
-  const [additionalContext, setAdditionalContext] = useState('');
-
-  // Generation & Review State
+  const { draft, edit, undo, canUndo, clear, warning } = useDraft(userId);
+  const { goal, calendar, experienceLevel, additionalContext, generationResponse } = draft;
+  const editableProposal = generationResponse?.proposal;
+  const setEditableProposal = (proposal: WorkflowProposal) => {
+    if (generationResponse) edit({ generationResponse: { ...generationResponse, proposal } });
+  };
   const [isGenerating, setIsGenerating] = useState(false);
-  const [generationResponse, setGenerationResponse] = useState<WorkflowGenerationResponse | null>(null);
-  const [editableProposal, setEditableProposal] = useState<WorkflowProposal | null>(null);
   const [editing, setEditing] = useState<GraphNode | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,8 +91,7 @@ export const WorkflowBuilderPage: React.FC = () => {
     try {
       const response = await generationApi.generate(payload);
       document.documentElement.scrollTop = 0;
-      setGenerationResponse(response);
-      setEditableProposal(response.proposal);
+      edit({ generationResponse: response });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'AI generation failed. Please try again or refine your prompt.');
     } finally {
@@ -106,8 +102,7 @@ export const WorkflowBuilderPage: React.FC = () => {
   async function preview(next: WorkflowProposal, apply: boolean) {
     const result = await schedulingApi.preview(next);
     if (apply) {
-      setGenerationResponse(result);
-      setEditableProposal(result.proposal);
+      edit({ generationResponse: result });
     }
     return result;
   }
@@ -128,6 +123,7 @@ export const WorkflowBuilderPage: React.FC = () => {
     setError(null);
     try {
       const result = await proposalsApi.commit(editableProposal);
+      clear();
       setIsCommitModalOpen(false);
       // Navigate directly to the newly committed workflow
       navigate(`/workflows/${result.workflow_id}`);
@@ -169,6 +165,11 @@ export const WorkflowBuilderPage: React.FC = () => {
       <header>
         <h1>{editableProposal?.title || 'Plan a workflow'}</h1>
         <p>{editableProposal ? 'Unsaved draft' : 'Tell us the outcome you want. We’ll map the steps, show what can happen together, and estimate the work.'}</p>
+        <div className="plan-options">
+          {warning ? <p role="alert">{warning}</p> : <small>Draft changes autosave in this browser.</small>}
+          <Button variant="outline" size="sm" disabled={!canUndo || isGenerating || isCommitting}
+            onClick={() => { undo(); setError(null); }}>Undo</Button>
+        </div>
       </header>
 
       <ErrorAlert message={error || ''} onDismiss={() => setError(null)} />
@@ -181,8 +182,7 @@ export const WorkflowBuilderPage: React.FC = () => {
             <div className="plan-actions">
               <Button variant="outline" onClick={() => {
                 if (!window.confirm('Discard this unsaved draft and return to your brief?')) return;
-                setEditableProposal(null);
-                setGenerationResponse(null);
+                edit({ generationResponse: null });
                 setError(null);
               }}>
                 Start over
@@ -311,7 +311,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                 }}
                 placeholder="For example, launch a portfolio website in two weeks."
                 value={goal}
-                onChange={(e) => setGoal(e.target.value)}
+                onChange={(e) => edit({ goal: e.target.value })}
                 disabled={isGenerating}
                 required
               />
@@ -351,7 +351,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => setGoal(promptText)}
+                    onClick={() => edit({ goal: promptText })}
                     disabled={isGenerating}
                     style={{
                       background: 'var(--bg-tertiary)',
@@ -381,13 +381,13 @@ export const WorkflowBuilderPage: React.FC = () => {
 
             <section aria-label="Project details">
               <h3>Project details</h3>
-              <CalendarFields value={calendar} change={setCalendar} disabled={isGenerating} />
+              <CalendarFields value={calendar} change={calendar => edit({ calendar })} disabled={isGenerating} />
 
               <div className="form-group">
                 <label htmlFor="experience-level" className="form-label">Experience level</label>
                 <select id="experience-level"
                   value={experienceLevel}
-                  onChange={(e) => setExperienceLevel(e.target.value as typeof experienceLevel)}
+                  onChange={(e) => edit({ experienceLevel: e.target.value as typeof experienceLevel })}
                   className="form-select"
                   disabled={isGenerating}
                 >
@@ -404,7 +404,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                 placeholder="For example, I have one volunteer and a ₹2,000 budget. The lab must be booked before registration opens."
                 maxLength={2000}
                 value={additionalContext}
-                onChange={(e) => setAdditionalContext(e.target.value)}
+                onChange={(e) => edit({ additionalContext: e.target.value })}
                 disabled={isGenerating}
               />
             </div>
@@ -492,4 +492,4 @@ export const WorkflowBuilderPage: React.FC = () => {
       </Modal>
     </div>
   );
-};
+}

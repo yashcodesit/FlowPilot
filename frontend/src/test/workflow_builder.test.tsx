@@ -40,6 +40,37 @@ vi.mock('react-router-dom', async () => {
 describe('WorkflowBuilderPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.removeItem('flowpilot:draft:v1:1');
+  });
+
+  it('restores the active account’s draft and undoes edits without generating again', () => {
+    localStorage.setItem('flowpilot:draft:v1:2', JSON.stringify({
+      goal: 'Another account', calendar: { working_days: [0] }, generationResponse: null,
+    }));
+    const first = render(<BrowserRouter><WorkflowBuilderPage /></BrowserRouter>);
+    expect(screen.getByLabelText(/what would you like to achieve/i)).toHaveValue('');
+    fireEvent.change(screen.getByLabelText(/what would you like to achieve/i), { target: { value: 'Launch newsletter' } });
+    first.unmount();
+    render(<BrowserRouter><WorkflowBuilderPage /></BrowserRouter>);
+    expect(screen.getByDisplayValue('Launch newsletter')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('People'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByLabelText('People')).toHaveValue(1);
+    expect(localStorage.getItem('flowpilot:draft:v1:2')).toContain('Another account');
+    localStorage.removeItem('flowpilot:draft:v1:2');
+    expect(generationApi.generate).not.toHaveBeenCalled();
+  });
+
+  it('keeps changes in memory and warns when browser storage is full', () => {
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw Error('Full'); });
+    try {
+      render(<BrowserRouter><WorkflowBuilderPage /></BrowserRouter>);
+      fireEvent.change(screen.getByLabelText(/what would you like to achieve/i), { target: { value: 'Plan a class' } });
+      expect(screen.getByDisplayValue('Plan a class')).toBeInTheDocument();
+      expect(screen.getByText(/autosave unavailable/i)).toBeInTheDocument();
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it('answers follow-up questions using the current brief without generating or saving a plan', async () => {
@@ -158,6 +189,8 @@ describe('WorkflowBuilderPage', () => {
     fireEvent.change(screen.getByLabelText('Estimated hours'), { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save task' }));
     expect(await screen.findByText('5h estimate')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByText('4h estimate')).toBeInTheDocument();
     expect(schedulingApi.preview).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: /add task/i }));
     expect(screen.getByDisplayValue('New Task 2')).toBeInTheDocument();
@@ -194,6 +227,7 @@ describe('WorkflowBuilderPage', () => {
       expect(vi.mocked(proposalsApi.commit).mock.calls[0][0].tasks.map(task => task.ref))
         .toEqual(['T1', 'T3', 'T2']);
       expect(mockNavigate).toHaveBeenCalledWith('/workflows/42');
+      expect(localStorage.getItem('flowpilot:draft:v1:1')).toBeNull();
     });
   });
 
