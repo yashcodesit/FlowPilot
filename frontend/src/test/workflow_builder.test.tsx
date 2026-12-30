@@ -89,6 +89,29 @@ describe('WorkflowBuilderPage', () => {
     expect(proposalsApi.commit).not.toHaveBeenCalled();
   });
 
+  it('only asks for missing facts and keeps answers in the generation request', async () => {
+    vi.mocked(generationApi.generate).mockRejectedValueOnce(new Error('Try again'));
+    render(<BrowserRouter><WorkflowBuilderPage /></BrowserRouter>);
+    const goal = screen.getByLabelText(/what would you like to achieve/i);
+    fireEvent.change(goal, { target: { value: 'Organize a workshop' } });
+    expect(screen.getByRole('group', { name: 'Clarifying questions' }).querySelectorAll('input')).toHaveLength(3);
+    fireEvent.change(goal, { target: { value: 'Organize a workshop for students with an existing venue' } });
+    expect(screen.queryByLabelText('Who is this for?')).toBeNull();
+    expect(screen.queryByLabelText('What do you already have?')).toBeNull();
+    fireEvent.change(screen.getByLabelText('How will you know it worked?'), { target: { value: '20 signups' } });
+    fireEvent.click(screen.getByRole('button', { name: /generate workflow plan/i }));
+    await screen.findByText('Try again');
+    expect(generationApi.generate).toHaveBeenCalledWith(expect.objectContaining({ success_criteria: '20 signups' }));
+  });
+
+  it('skips clarification when the brief already covers the three facts', () => {
+    render(<BrowserRouter><WorkflowBuilderPage /></BrowserRouter>);
+    fireEvent.change(screen.getByLabelText(/what would you like to achieve/i), {
+      target: { value: 'Get 20 signups for students using an existing website' },
+    });
+    expect(screen.queryByRole('group', { name: 'Clarifying questions' })).toBeNull();
+  });
+
   it('requires goal input before generating', () => {
     render(
       <BrowserRouter>
@@ -111,6 +134,7 @@ describe('WorkflowBuilderPage', () => {
           ref: 'T1',
           title: 'Database Schema Design',
           description: 'Design PostgreSQL schema',
+          done_when: 'A fresh database accepts the migration.',
           priority: 'high' as const,
           estimated_hours: 4.0,
           depends_on: [],
@@ -184,11 +208,15 @@ describe('WorkflowBuilderPage', () => {
       proposal, schedule: [], total_duration_hours: 14, deadline_warning: null,
       planning_assumptions: [], is_persisted: false,
     }));
+    expect(screen.getByText('Done when')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Database Schema Design/ }));
+    expect(screen.getByLabelText('Done when')).toHaveValue('A fresh database accepts the migration.');
+    fireEvent.change(screen.getByLabelText('Done when'), { target: { value: 'All migrations pass twice.' } });
     expect(screen.getByText(/Unlocks · Implement API Routes/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Estimated hours'), { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save task' }));
     expect(await screen.findByText('5h estimate')).toBeInTheDocument();
+    expect(screen.getByText(/All migrations pass twice/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.getByText('4h estimate')).toBeInTheDocument();
     expect(schedulingApi.preview).toHaveBeenCalledTimes(1);

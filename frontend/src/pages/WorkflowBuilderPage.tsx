@@ -37,6 +37,15 @@ const MAX_PROPOSAL_TASKS = 30;
 const MAX_GOAL_LENGTH = 5000;
 const GOAL_WARNING_THRESHOLD = 4500;
 
+const questions = [
+  { key: 'audience', label: 'Who is this for?', hint: 'First-year students',
+    supplied: /\b(for (?!\d+ (?:days?|weeks?|months?)\b)\w+|audience|customers?|users?|students?|attendees?|readers?|myself)\b/i },
+  { key: 'starting_point', label: 'What do you already have?', hint: 'A venue and a draft agenda',
+    supplied: /\b(already|existing|from scratch|nothing yet|have a|have an|ready|starting with)\b/i },
+  { key: 'success_criteria', label: 'How will you know it worked?', hint: '20 people register and attend',
+    supplied: /\b(success|done when|goal is|at least|target|measured by|verified|\d+ (?:signups|registrations|sales|attendees|orders|downloads))\b/i },
+] as const;
+
 export const WorkflowBuilderPage: React.FC = () => {
   const { user } = useAuth();
   return user ? <Builder key={user.id} userId={user.id} /> : null;
@@ -46,6 +55,9 @@ function Builder({ userId }: { userId: number }) {
   const navigate = useNavigate();
   const { draft, edit, undo, canUndo, clear, warning } = useDraft(userId);
   const { goal, calendar, experienceLevel, additionalContext, generationResponse } = draft;
+  const answers = draft.answers ?? {};
+  const missing = questions.filter(({ key, supplied }) =>
+    answers[key] || !supplied.test(goal + ' ' + additionalContext));
   const editableProposal = generationResponse?.proposal;
   const setEditableProposal = (proposal: WorkflowProposal) => {
     if (generationResponse) edit({ generationResponse: { ...generationResponse, proposal } });
@@ -83,6 +95,7 @@ function Builder({ userId }: { userId: number }) {
 
     const payload: WorkflowGenerateRequest = {
       goal: goal.trim(),
+      ...answers,
       ...calendar,
       experience_level: experienceLevel,
       additional_context: additionalContext.trim() || null,
@@ -142,6 +155,7 @@ function Builder({ userId }: { userId: number }) {
       id: task.ref,
       label: task.title,
       description: task.description,
+      done_when: task.done_when,
       priority: task.priority,
       estimated_hours: task.estimated_hours,
       dependencies: task.depends_on,
@@ -152,7 +166,7 @@ function Builder({ userId }: { userId: number }) {
       <PlanningChat
         reviewing={!!editableProposal}
         context={JSON.stringify({
-          goal, calendar: editableProposal?.schedule_settings ?? calendar, experienceLevel, additionalContext,
+          goal, answers, calendar: editableProposal?.schedule_settings ?? calendar, experienceLevel, additionalContext,
           title: editableProposal?.title,
           overview: editableProposal?.description,
           tasks: editableProposal?.tasks.map(({ description, ...task }) => ({ ...task, description: description?.slice(0, 250) })),
@@ -409,6 +423,16 @@ function Builder({ userId }: { userId: number }) {
               />
             </div>
 
+              {goal.trim().length >= 3 && missing.length > 0 && (
+                <div role="group" aria-label="Clarifying questions">
+                  <h3>Fine-tune your plan</h3>
+                  <p>Answer what you know or skip these questions.</p>
+                  {missing.map(({ key, label, hint }) =>
+                    <Input key={key} label={label} placeholder={hint} maxLength={250}
+                      disabled={isGenerating} value={answers[key] ?? ''}
+                      onChange={e => edit({ answers: { ...answers, [key]: e.target.value } })} />)}
+                </div>
+              )}
             </section>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
               <div style={{ fontSize: '0.8125rem', color: 'var(--text-tertiary)' }}>

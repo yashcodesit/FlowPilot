@@ -4,6 +4,7 @@ import type { CalendarSettings } from '../../types/schedule';
 import { localDate } from './calendar';
 
 interface Draft {
+  answers?: Partial<Record<'audience' | 'starting_point' | 'success_criteria', string>>;
   goal: string;
   calendar: CalendarSettings;
   experienceLevel: 'beginner' | 'intermediate' | 'advanced';

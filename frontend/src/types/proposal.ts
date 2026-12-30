@@ -2,6 +2,7 @@ import type { CalendarSettings, Timing, PlanSchedule } from './schedule';
 import { TaskPriority, TaskStatus } from './task';
 
 export interface GeneratedTaskProposal {
+  done_when?: string | null;
   ref: string;
   title: string;
   description: string | null;
@@ -37,6 +38,9 @@ export interface WorkflowGenerationResponse extends PlanSchedule {
 }
 
 export interface WorkflowGenerateRequest {
+  audience?: string;
+  starting_point?: string;
+  success_criteria?: string;
   goal: string;
   deadline?: string | null;
   start_date?: string;
@@ -48,6 +52,7 @@ export interface WorkflowGenerateRequest {
 }
 
 export interface CommittedTaskResponse {
+  done_when?: string | null;
   id: number;
   workflow_id: number;
   ref: string;
