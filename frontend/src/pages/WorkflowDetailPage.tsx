@@ -1,3 +1,4 @@
+import { WorkflowPath } from '../components/workflow/WorkflowPath';
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -381,10 +382,12 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
             })}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-            Persisted in PostgreSQL
+            Saved to your account
           </div>
         </Card>
       </div>
+
+      <WorkflowPath nodes={graphNodes} />
 
       {/* Views Navigation Tabs */}
       <div

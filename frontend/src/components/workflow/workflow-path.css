@@ -1,0 +1,64 @@
+.workflow-path {
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+}
+.workflow-path header, .workflow-path h2, .stage-label, .stage-tasks article > button {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+.workflow-path header, .stage-label { flex-wrap: wrap; }
+.workflow-path header { justify-content: space-between; margin-bottom: .5rem; }
+.workflow-path h2 { font-size: 1.35rem; }
+.workflow-path header span, .stage-label small, .stage-tasks article > button span {
+  color: var(--text-secondary);
+  font-size: .8125rem;
+  font-weight: 400;
+}
+.workflow-path p { font-size: .9rem; line-height: 1.65; }
+.workflow-path strong { color: var(--text-primary); }
+.workflow-path ol { list-style: none; margin-top: 1.5rem; }
+.workflow-path li { position: relative; padding-bottom: 1.6rem; }
+.workflow-path li:last-child { padding-bottom: 0; }
+.workflow-path li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: .85rem;
+  top: 1.75rem;
+  bottom: .45rem;
+  border-left: 1px solid #777;
+}
+.stage-label { font-weight: 600; margin-bottom: .65rem; }
+.stage-label span {
+  display: grid;
+  place-items: center;
+  background: #eee;
+  color: #111;
+  border-radius: 50%;
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: .8rem;
+}
+.path-arrow { position: absolute; bottom: .15rem; left: calc(.85rem - 9px); }
+.stage-tasks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+  gap: .75rem;
+  margin-left: 2.4rem;
+}
+.stage-tasks article { background: var(--bg-tertiary); border: 1px solid var(--border-medium); border-radius: .75rem; padding: 0 1rem .85rem; }
+.stage-tasks article:has([aria-expanded="true"]) { border-color: #888; }
+.stage-tasks article > button { width: 100%; padding: .8rem 0 .35rem; color: inherit; background: none; border: none; text-align: left; cursor: pointer; font: inherit; }
+.stage-tasks article > button span { margin-left: auto; }
+.stage-tasks svg { flex-shrink: 0; }
+.stage-tasks [aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.path-explanation { border-top: 1px solid var(--border-medium); margin-top: .75rem; padding-top: .75rem; }
+.path-explanation > * + * { margin-top: .6rem; }
+@media (max-width: 560px) {
+  .stage-label small { width: 100%; padding-left: 2.4rem; }
+  .stage-tasks { margin-left: 1.6rem; }
+  .stage-tasks article { padding-inline: .7rem; }
+}

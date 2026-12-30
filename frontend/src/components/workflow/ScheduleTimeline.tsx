@@ -48,10 +48,10 @@ export const ScheduleTimeline: React.FC<ScheduleTimelineProps> = ({
         <div>
           <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
             <Calendar size={18} style={{ color: 'var(--primary)' }} />
-            Calculated Earliest-Start Schedule
+            Earliest finish time
           </h4>
           <p style={{ fontSize: '0.8125rem' }}>
-            Derived topologically by backend dependency ordering. Tasks without mutual prerequisites execute in parallel.
+            Each task starts as soon as its prerequisites finish. Overlapping tasks can shorten the time needed to finish the plan.
           </p>
         </div>
 
@@ -181,7 +181,7 @@ export const ScheduleTimeline: React.FC<ScheduleTimelineProps> = ({
         }}
       >
         <CheckCircle2 size={14} style={{ color: 'var(--status-completed)' }} />
-        <span>Calculated linearly using critical path earliest-start method.</span>
+        <span>If you work alone, allow time for every task, including those shown side by side.</span>
       </div>
     </div>
   );

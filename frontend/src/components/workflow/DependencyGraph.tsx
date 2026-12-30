@@ -616,8 +616,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
         </div>
       )}
 
-      {/* Development Diagnostics Overlay Badge (Step 4) */}
-      <div
+      {import.meta.env.DEV && <div
         data-testid="graph-diagnostics"
         style={{
           position: 'absolute',
@@ -641,7 +640,7 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
         <span>Nodes rendered: <strong style={{ color: 'var(--text-primary)' }}>{layout.nodePositions.size}</strong></span>
         <span>Dependencies received: <strong style={{ color: 'var(--text-primary)' }}>{totalDependenciesReceived}</strong></span>
         <span>Edges rendered: <strong style={{ color: 'var(--text-primary)' }}>{layout.edges.length}</strong></span>
-      </div>
+      </div>}
 
       {/* SVG Canvas for Edges & Nodes */}
       <svg

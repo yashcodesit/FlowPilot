@@ -1,3 +1,4 @@
+import { WorkflowPath, groupByPrerequisites } from '../components/workflow/WorkflowPath';
 import { PlanningChat } from '../components/workflow/PlanningChat';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -6,14 +7,9 @@ import {
   ArrowRight,
   Plus,
   Trash2,
-  Clock,
   CheckCircle,
   AlertTriangle,
   RotateCcw,
-  Edit3,
-  Calendar,
-  Layers,
-  HelpCircle,
 } from 'lucide-react';
 import { generationApi } from '../api/generation';
 import { proposalsApi } from '../api/proposals';
@@ -28,7 +24,6 @@ import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
 import { Input } from '../components/common/Input';
 import { Textarea } from '../components/common/Textarea';
-import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { ErrorAlert } from '../components/common/ErrorAlert';
 import { DependencyGraph, GraphNode } from '../components/workflow/DependencyGraph';
@@ -194,11 +189,20 @@ export const WorkflowBuilderPage: React.FC = () => {
     }));
   }, [editableProposal]);
 
+  function editFromPath(ref: string) {
+    setExpandedTask(ref);
+    requestAnimationFrame(() => {
+      const editor = document.getElementById('task-' + ref);
+      editor?.scrollIntoView?.({ block: 'center' });
+      editor?.querySelector('textarea')?.focus({ preventScroll: true });
+    });
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       <header>
         <h1>{editableProposal ? 'Review your workflow' : 'Plan a workflow'}</h1>
-        <p>{editableProposal ? 'Check the tasks and estimates, then save your plan.' : 'Describe what you want to finish. You’ll get a task list and a schedule to review.'}</p>
+        <p>{editableProposal ? 'Open a step to see what it needs and what it unlocks. You can edit the plan before saving.' : 'Tell us the outcome you want. We’ll map the steps, show what can happen together, and estimate the work.'}</p>
       </header>
 
       <ErrorAlert message={error || ''} onDismiss={() => setError(null)} />
@@ -208,8 +212,8 @@ export const WorkflowBuilderPage: React.FC = () => {
         context={JSON.stringify({
           goal, deadlineDays, hoursPerDay, experienceLevel, additionalContext,
           title: editableProposal?.title,
-          tasks: editableProposal?.tasks.map(({ ref, title, estimated_hours, depends_on, priority }) =>
-            ({ ref, title, estimated_hours, depends_on, priority })),
+          overview: editableProposal?.description,
+          tasks: editableProposal?.tasks.map(({ description, ...task }) => ({ ...task, description: description?.slice(0, 250) })),
         }).slice(0, 32000)}
       />
 
@@ -374,8 +378,9 @@ export const WorkflowBuilderPage: React.FC = () => {
               </div>
             </div>
 
-            <details className="builder-disclosure">
-              <summary>Planning preferences</summary>
+            <section aria-label="Project details">
+              <h3>Project details</h3>
+              <p style={{ marginBlock: '.4rem 1rem' }}>Optional. Use these to fit the plan to your time and experience.</p>
             <div
               style={{
                 display: 'grid',
@@ -401,14 +406,14 @@ export const WorkflowBuilderPage: React.FC = () => {
               <Input
                 label="Hours available per day"
                 type="number"
-                min={1}
+                min={0.1}
                 max={24}
-                step={0.5}
+                step="any"
                 placeholder="e.g. 4.0"
                 value={hoursPerDay}
                 onChange={(e) => setHoursPerDay(e.target.value === '' ? '' : Number(e.target.value))}
                 disabled={isGenerating}
-                hint="Used to check your deadline"
+                hint="Enter focused work time only"
               />
 
               <div className="form-group">
@@ -427,11 +432,16 @@ export const WorkflowBuilderPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Optional Additional Context */}
+            {deadlineDays && hoursPerDay ? (
+              <p role="status" style={{ marginBottom: '1rem' }}>
+                You have {Number((deadlineDays * hoursPerDay).toFixed(2))} hours available over {deadlineDays} {deadlineDays === 1 ? 'day' : 'days'}.
+              </p>
+            ) : null}
             <div style={{ marginBottom: '1.75rem' }}>
-              <Input
-                label="Anything else to consider?"
-                placeholder="e.g. Exclude legacy systems; prioritize mobile responsiveness; use PostgreSQL..."
+              <Textarea
+                rows={3}
+                label="People, budget and constraints"
+                placeholder="For example, I have one volunteer and a ₹2,000 budget. The lab must be booked before registration opens."
                 maxLength={2000}
                 value={additionalContext}
                 onChange={(e) => setAdditionalContext(e.target.value)}
@@ -439,7 +449,7 @@ export const WorkflowBuilderPage: React.FC = () => {
               />
             </div>
 
-            </details>
+            </section>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
               <div style={{ fontSize: '0.8125rem', color: 'var(--text-tertiary)' }}>
                 {isGenerating && (
@@ -517,15 +527,26 @@ export const WorkflowBuilderPage: React.FC = () => {
                 size="sm"
                 onClick={() => setIsCommitModalOpen(true)}
                 leftIcon={<CheckCircle size={16} />}
-                disabled={isCommitting}
+                disabled={isCommitting || !groupByPrerequisites(graphNodes)}
               >
                 Save workflow
               </Button>
             </div>
           </div>
 
-          {/* Workflow Title & Overview Editing */}
-          <Card>
+          <section>
+            <h2>{editableProposal.title}</h2>
+            <p style={{ marginTop: '.5rem', lineHeight: 1.7 }}>{editableProposal.description}</p>
+          </section>
+          <WorkflowPath nodes={graphNodes} onEdit={editFromPath} />
+          <details className="builder-disclosure">
+            <summary>See how tasks depend on each other</summary>
+            <DependencyGraph nodes={graphNodes} />
+          </details>
+
+
+          <details className="builder-disclosure">
+            <summary>Edit workflow title and overview</summary>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <Input
                 label="Workflow Title"
@@ -542,7 +563,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                 }
               />
             </div>
-          </Card>
+          </details>
 
           {/* Editable Task List */}
           <div>
@@ -618,13 +639,14 @@ export const WorkflowBuilderPage: React.FC = () => {
                     onClick={() => setExpandedTask(expandedTask === task.ref ? null : task.ref)}>
                     {expandedTask === task.ref ? 'Hide details' : 'Edit details'} · {task.estimated_hours}h
                   </button>
-                  {expandedTask === task.ref && <div className="task-details">
+                  {expandedTask === task.ref && <div className="task-details" id={`task-${task.ref}`}>
                     <div style={{ marginBottom: '0.875rem' }}>
+                      <label className="form-label" htmlFor={'instructions-' + task.ref}>What to do and how to know it’s done</label>
                       <textarea
-                        rows={2}
+                        id={'instructions-' + task.ref}
+                        rows={4}
                         className="form-textarea"
                         style={{ fontSize: '0.8125rem' }}
-                        aria-label={`Description for ${task.ref}`}
                         value={task.description || ''}
                         onChange={(e) => handleUpdateTask(index, { description: e.target.value || null })}
                         placeholder="Task description and deliverables..."
@@ -679,7 +701,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                       {/* Prerequisite Dependencies Multi-Select */}
                       <div style={{ gridColumn: '1 / -1' }}>
                         <label style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', display: 'block', marginBottom: '0.25rem' }}>
-                          Which tasks must finish before {task.ref}?
+                          What needs to be finished before this task?
                         </label>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem' }}>
                           {editableProposal.tasks
@@ -710,7 +732,7 @@ export const WorkflowBuilderPage: React.FC = () => {
                             })}
                           {editableProposal.tasks.length === 1 && (
                             <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                              No other tasks available to depend on.
+                              This is the only task. It can start immediately.
                             </span>
                           )}
                         </div>
@@ -721,11 +743,6 @@ export const WorkflowBuilderPage: React.FC = () => {
               ))}
             </div>
           </div>
-          <details className="builder-disclosure">
-            <summary>See how tasks depend on each other</summary>
-            <DependencyGraph nodes={graphNodes} />
-          </details>
-
           {/* Schedule Timeline Preview */}
           {generationResponse?.proposal === editableProposal ? (
             <div>

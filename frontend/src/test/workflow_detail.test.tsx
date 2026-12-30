@@ -119,7 +119,8 @@ describe('WorkflowDetailPage', () => {
     // Verify Title & Tasks
     await waitFor(() => {
       expect(screen.getByText('Infrastructure Automation')).toBeInTheDocument();
-      expect(screen.getByText('Provision VPC')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Provision VPC/ })).toBeInTheDocument();
+      expect(screen.getAllByText('Provision VPC').length).toBeGreaterThan(1);
       expect(screen.getByText('#501')).toBeInTheDocument();
     });
 
@@ -136,7 +137,7 @@ describe('WorkflowDetailPage', () => {
     fireEvent.click(scheduleTab);
 
     await waitFor(() => {
-      expect(screen.getByText(/calculated earliest-start schedule/i)).toBeInTheDocument();
+      expect(screen.getByText(/earliest finish time/i)).toBeInTheDocument();
       expect(screen.getAllByText(/3\.5 hrs/i).length).toBeGreaterThan(0);
     });
   });
