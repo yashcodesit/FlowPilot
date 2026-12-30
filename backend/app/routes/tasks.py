@@ -9,6 +9,7 @@ from app.db.session import get_db
 from app.models.task import Task
 from app.models.task_dependency import TaskDependency
 from app.models.user import User
+from app.services.daily_plan import record_progress
 from app.schemas.task import (
     TaskCreate,
     TaskResponse,
@@ -154,7 +155,7 @@ def update_task(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    workflow = get_user_workflow(db, workflow_id, current_user)
+    workflow = get_user_workflow(db, workflow_id, current_user, for_update=True)
 
     task = db.get(Task, task_id)
 
@@ -165,6 +166,8 @@ def update_task(
         )
 
     update_fields = task_data.model_dump(exclude_unset=True)
+    if "status" in update_fields:
+        record_progress(workflow, task, update_fields.pop("status"))
 
     for field, value in update_fields.items():
         setattr(task, field, value)
@@ -194,7 +197,7 @@ def update_task_status(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    workflow = get_user_workflow(db, workflow_id, current_user)
+    workflow = get_user_workflow(db, workflow_id, current_user, for_update=True)
 
     task = db.get(Task, task_id)
 
@@ -210,7 +213,7 @@ def update_task_status(
             detail="Task not found in this workflow.",
         )
 
-    task.status = status_data.status
+    record_progress(workflow, task, status_data.status, status_data.day)
 
     try:
         db.commit()

@@ -8,7 +8,7 @@ from app.models.task import Task
 from app.models.task_dependency import TaskDependency
 from app.models.user import User
 from app.schemas.scheduling import ScheduleSettings
-from app.services.scheduler import calculate_schedule
+from app.services.daily_plan import saved_plan
 
 router = APIRouter(
     prefix="/workflows",
@@ -56,33 +56,8 @@ def schedule_workflow(
             dependency.depends_on_task_id
         )
 
-    scheduler_input = [
-        {
-            "id": task.id,
-            "title": task.title,
-            "estimated_hours": task.estimated_hours,
-            "depends_on": prerequisites_by_task[task.id],
-        }
-        for task in tasks
-    ]
-
     try:
-        if settings is None:
-            settings = ScheduleSettings.model_validate(
-                workflow.schedule_settings or {"start_date": workflow.created_at.date()}
-            )
-        deferred = set(settings.deferred_tasks)
-        if not deferred.issubset(map(str, task_ids)):
-            raise ValueError("Only tasks in this workflow can be set aside.")
-        added = deferred.difference((workflow.schedule_settings or {}).get("deferred_tasks", []))
-        if any(str(task.id) in added and task.status == "completed" for task in tasks):
-            raise ValueError("Completed work cannot be set aside.")
-        if deferred and any(
-            str(task.id) not in deferred and deferred.intersection(map(str, prerequisites_by_task[task.id]))
-            for task in tasks
-        ):
-            raise ValueError("A scheduled task still needs one of the selected tasks.")
-        result = calculate_schedule(scheduler_input, settings)
+        result = saved_plan(workflow, tasks, prerequisites_by_task, settings)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -91,7 +66,9 @@ def schedule_workflow(
 
     title = workflow.title
     if apply:
-        workflow.schedule_settings = settings.model_dump(mode="json")
+        workflow.schedule_settings = {
+            **(workflow.schedule_settings or {}), **result["schedule_settings"].model_dump(mode="json")
+        }
         db.commit()
 
     return {

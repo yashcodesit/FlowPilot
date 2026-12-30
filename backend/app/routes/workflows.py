@@ -1,3 +1,6 @@
+from collections import defaultdict
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -8,6 +11,8 @@ from app.core.config import RATE_LIMIT_COMMIT
 from app.core.rate_limiter import limiter
 from app.db.session import get_db
 from app.models.task import Task
+from app.models.task_dependency import TaskDependency
+from app.services.daily_plan import daily_tasks
 from app.models.user import User
 from app.models.workflow import Workflow
 from app.schemas.proposal import (
@@ -123,6 +128,33 @@ def list_workflows(
     return db.scalars(statement).all()
 
 
+@router.get("/daily")
+def daily_dashboard(
+    day: date,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    owned = (Workflow.user_id == current_user.id) & Workflow.status.in_(["active", "draft"])
+    workflows = db.scalars(select(Workflow).where(owned)).all()
+    grouped = defaultdict(list)
+    for task in db.scalars(select(Task).join(Workflow).where(owned).order_by(Task.id)):
+        grouped[task.workflow_id].append(task)
+    prerequisites = defaultdict(list)
+    for edge in db.scalars(select(TaskDependency).join(
+        Task, Task.id == TaskDependency.task_id
+    ).join(Workflow).where(owned)):
+        prerequisites[edge.task_id].append(edge.depends_on_task_id)
+    items = []
+    unavailable = 0
+    for workflow in workflows:
+        try:
+            items.extend(daily_tasks(workflow, grouped[workflow.id], prerequisites, day))
+        except ValueError:
+            unavailable += 1
+    items.sort(key=lambda item: (item["due"], item["task_id"]))
+    return {"items": items, "unavailable": unavailable}
+
+
 @router.get("/summary", response_model=WorkflowSummaryPage)
 def workflow_summary(
     limit: int = Query(default=50, ge=1, le=100),
@@ -192,7 +224,9 @@ def update_workflow(
         if deferred != (requested.deferred_tasks if requested else []):
             raise HTTPException(status_code=422, detail="Use the schedule endpoint to change optional tasks.")
     if workflow_data.schedule_settings is not None:
-        update_fields["schedule_settings"] = workflow_data.schedule_settings.model_dump(mode="json")
+        update_fields["schedule_settings"] = {
+            **(workflow.schedule_settings or {}), **workflow_data.schedule_settings.model_dump(mode="json")
+        }
 
     if not update_fields:
         raise HTTPException(

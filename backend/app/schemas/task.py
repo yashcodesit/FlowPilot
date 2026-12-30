@@ -1,10 +1,10 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 TaskPriority = Literal["low", "medium", "high", "urgent"]
-TaskStatus = Literal["pending", "in_progress", "completed", "blocked"]
+TaskStatus = Literal["pending", "in_progress", "completed", "blocked", "late"]
 
 
 class TaskCreate(BaseModel):
@@ -24,6 +24,7 @@ class TaskCreate(BaseModel):
 
 class TaskStatusUpdate(BaseModel):
     status: TaskStatus
+    day: date | None = None
 
 
 class TaskUpdate(BaseModel):
