@@ -11,6 +11,7 @@ from app.schemas.generation import (
     WorkflowGenerateRequest,
     WorkflowGenerationResponse,
 )
+from app.schemas.scheduling import ScheduleSettings
 from app.services.ai_generator import (
     AIServiceError,
     AIWorkflowProvider,
@@ -76,7 +77,9 @@ def generate_workflow(
     ]
 
     try:
-        schedule_result = calculate_schedule(scheduler_input)
+        settings = ScheduleSettings.model_validate(payload.model_dump())
+        validated_proposal.schedule_settings = settings
+        schedule_result = calculate_schedule(scheduler_input, settings)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -85,41 +88,22 @@ def generate_workflow(
 
     # 4. Map schedule items back to task references
     scheduled_items: list[ScheduledTaskItem] = []
-    for item in schedule_result["schedule"]:
-        tid = item["task_id"]
+    for item in schedule_result.pop("schedule"):
+        tid = item.pop("task_id")
         ref = id_to_ref[tid]
         scheduled_items.append(
             ScheduledTaskItem(
                 task_ref=ref,
                 temporary_id=tid,
-                title=item["title"],
-                estimated_hours=item["estimated_hours"],
-                depends_on=[id_to_ref[pid] for pid in item["depends_on"]],
-                earliest_start_hour=item["earliest_start_hour"],
-                earliest_finish_hour=item["earliest_finish_hour"],
+                depends_on=[id_to_ref[pid] for pid in item.pop("depends_on")],
+                **item,
             )
         )
-
-    total_duration = schedule_result["total_duration_hours"]
-
-    # 5. Evaluate deadline feasibility
-    deadline_warning = None
-    if payload.deadline_days is not None:
-        hours_per_day = payload.hours_per_day if payload.hours_per_day is not None else 8.0
-        available_hours = payload.deadline_days * hours_per_day
-
-        if total_duration > available_hours:
-            deadline_warning = (
-                f"Estimated schedule duration ({total_duration:.1f} hours) exceeds available planning time "
-                f"({available_hours:.1f} hours, calculated as {payload.deadline_days} days × {hours_per_day:.1f} hours/day). "
-                f"Consider extending the deadline, increasing daily hours, or reducing task scope."
-            )
 
     return WorkflowGenerationResponse(
         proposal=validated_proposal,
         schedule=scheduled_items,
-        total_duration_hours=total_duration,
-        deadline_warning=deadline_warning,
+        **schedule_result,
         is_persisted=False,
     )
 

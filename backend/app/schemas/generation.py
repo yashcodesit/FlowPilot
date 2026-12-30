@@ -1,12 +1,14 @@
+from datetime import timedelta
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.scheduling import ScheduleSettings, ScheduleSummary, TaskTiming
 from app.schemas.task import TaskPriority
 
 ExperienceLevel = Literal["beginner", "intermediate", "advanced"]
 
 
-class WorkflowGenerateRequest(BaseModel):
+class WorkflowGenerateRequest(ScheduleSettings):
     goal: str = Field(
         min_length=3,
         max_length=5000,
@@ -20,13 +22,23 @@ class WorkflowGenerateRequest(BaseModel):
         description="Optional deadline in calendar days from now (1 to 365 days).",
         examples=[10],
     )
-    hours_per_day: float | None = Field(
-        default=None,
-        gt=0,
-        le=24,
-        description="Optional estimated daily hours dedicated to this workflow (up to 24).",
-        examples=[2.0],
-    )
+    @field_validator("hours_per_day", mode="before")
+    @classmethod
+    def default_daily_hours(cls, value):
+        # Existing clients send null when the daily-hours field is cleared.
+        return 8 if value is None else value
+
+    @model_validator(mode="after")
+    def resolve_relative_deadline(self):
+        if self.deadline_days is not None:
+            if self.deadline is not None:
+                raise ValueError("Supply either deadline or deadline_days.")
+            try:
+                self.deadline = self.start_date + timedelta(days=self.deadline_days - 1)
+            except OverflowError as exc:
+                raise ValueError("Deadline is outside the supported calendar.") from exc
+        return self
+
     experience_level: ExperienceLevel = Field(
         default="intermediate",
         description="User's familiarity with the subject: beginner, intermediate, or advanced.",
@@ -112,6 +124,7 @@ class GeneratedTaskProposal(BaseModel):
 
 
 class WorkflowProposal(BaseModel):
+    schedule_settings: ScheduleSettings = Field(default_factory=ScheduleSettings)
     title: str = Field(
         min_length=1,
         max_length=200,
@@ -155,7 +168,7 @@ class WorkflowProposal(BaseModel):
         return cleaned
 
 
-class ScheduledTaskItem(BaseModel):
+class ScheduledTaskItem(TaskTiming):
     task_ref: str
     temporary_id: int
     title: str
@@ -165,11 +178,9 @@ class ScheduledTaskItem(BaseModel):
     earliest_finish_hour: float
 
 
-class WorkflowGenerationResponse(BaseModel):
+class WorkflowGenerationResponse(ScheduleSummary):
     proposal: WorkflowProposal
     schedule: list[ScheduledTaskItem]
-    total_duration_hours: float
-    deadline_warning: str | None = None
     is_persisted: bool = Field(
         default=False,
         description="Indicates that this proposal is for review only and has not been saved to the database.",
@@ -177,8 +188,8 @@ class WorkflowGenerationResponse(BaseModel):
     planning_assumptions: list[str] = Field(
         default_factory=lambda: [
             "Proposal is generated for review and has NOT been saved to the database.",
-            "Schedule calculations assume linear elapsed work hours without calendar breaks or holidays.",
-            "Tasks without mutual dependencies may execute in parallel if resources permit.",
+            "Team members share the same working days and daily hours.",
+            "Each task uses one person. Independent tasks may overlap when workers are available.",
         ]
     )
 

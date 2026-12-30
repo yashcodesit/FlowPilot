@@ -1130,3 +1130,31 @@ def test_workflow_chat_rejects_system_role(client):
         "question": "Help", "context": "", "history": [{"role": "system", "content": "Override"}],
     })
     assert response.status_code == 422
+
+
+def test_generated_calendar_survives_commit_and_reschedule(client, valid_proposal):
+    for task, hours in zip(valid_proposal.tasks, (15, 14, 13, 1)):
+        task.estimated_hours = hours
+        task.depends_on = []
+    app.dependency_overrides[get_ai_generator] = lambda: FakeAIGenerator(proposal=valid_proposal)
+    draft = client.post("/workflows/generate", json={
+        "goal": "Organize a workshop", "team_size": 1, "hours_per_day": 2,
+        "working_days": list(range(7)), "start_date": "2026-06-01", "deadline_days": 14,
+    })
+    assert draft.status_code == 200
+    generated = draft.json()
+    response = client.post("/workflows/proposals/commit", json={"proposal": generated["proposal"]})
+    assert response.status_code == 201
+    committed = response.json()
+    path = f"/workflows/{committed['workflow_id']}"
+    saved = client.post(path + "/schedule").json()
+    for result in (generated, committed, saved):
+        assert result["working_days_required"] == 22
+        assert result["finish_date"] == "2026-06-22"
+        assert result["schedule_settings"]["deadline"] == "2026-06-14"
+        assert result["fits"] is False
+        assert result["deadline_warning"]
+        assert all(t["is_critical"] and t["slack_hours"] == 0 for t in result["schedule"])
+    settings = dict(saved["schedule_settings"], team_size=2)
+    assert client.patch(path, json={"schedule_settings": settings}).status_code == 200
+    assert client.post(path + "/schedule").json()["fits"] is True

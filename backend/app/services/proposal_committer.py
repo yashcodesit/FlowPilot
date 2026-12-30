@@ -14,7 +14,7 @@ from app.schemas.proposal import (
     WorkflowProposalCommitResponse,
 )
 from app.services.proposal_validator import ProposalValidationError, validate_proposal
-from app.services.scheduler import calculate_schedule
+from app.services.scheduler import ScheduleRangeError, calculate_schedule
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +49,7 @@ def commit_workflow_proposal(
         # 2. Create Workflow owned by authenticated user
         workflow = Workflow(
             title=validated_proposal.title.strip(),
+            schedule_settings=validated_proposal.schedule_settings.model_dump(mode="json"),
             description=validated_proposal.description,
             user_id=user.id,
             status="draft",
@@ -106,7 +107,7 @@ def commit_workflow_proposal(
             }
             for task in ref_to_task.values()
         ]
-        schedule_result = calculate_schedule(scheduler_input)
+        schedule_result = calculate_schedule(scheduler_input, validated_proposal.schedule_settings)
 
         committed_tasks = [
             CommittedTaskResponse(
@@ -135,15 +136,10 @@ def commit_workflow_proposal(
 
         committed_schedule = [
             CommittedScheduledTaskItem(
-                task_id=item["task_id"],
                 task_ref=db_id_to_ref[item["task_id"]],
-                title=item["title"],
-                estimated_hours=item["estimated_hours"],
-                depends_on=item["depends_on"],
-                earliest_start_hour=item["earliest_start_hour"],
-                earliest_finish_hour=item["earliest_finish_hour"],
+                **item,
             )
-            for item in schedule_result["schedule"]
+            for item in schedule_result.pop("schedule")
         ]
 
         response = WorkflowProposalCommitResponse(
@@ -156,13 +152,16 @@ def commit_workflow_proposal(
             tasks=committed_tasks,
             dependencies=committed_deps,
             schedule=committed_schedule,
-            total_duration_hours=schedule_result["total_duration_hours"],
+            **schedule_result,
             is_persisted=True,
         )
 
         db.commit()
         return response
 
+    except ScheduleRangeError as exc:
+        db.rollback()
+        raise ProposalValidationError(str(exc)) from exc
     except ProposalValidationError:
         db.rollback()
         raise

@@ -71,6 +71,7 @@ def create_workflow(
     try:
         workflow = Workflow(
             title=workflow_data.title.strip(),
+            schedule_settings=workflow_data.schedule_settings.model_dump(mode="json"),
             description=workflow_data.description,
             user_id=current_user.id,
         )
@@ -182,6 +183,9 @@ def update_workflow(
         )
 
     update_fields = workflow_data.model_dump(exclude_unset=True)
+
+    if workflow_data.schedule_settings is not None:
+        update_fields["schedule_settings"] = workflow_data.schedule_settings.model_dump(mode="json")
 
     if not update_fields:
         raise HTTPException(

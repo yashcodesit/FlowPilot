@@ -3,10 +3,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
+from app.schemas.scheduling import ScheduleSettings
+
 WorkflowStatus = Literal["draft", "active", "completed", "archived"]
 
 
 class WorkflowCreate(BaseModel):
+    schedule_settings: ScheduleSettings = Field(default_factory=ScheduleSettings)
     title: str = Field(min_length=1, max_length=200)
     description: str | None = None
 
@@ -21,6 +24,7 @@ class WorkflowCreate(BaseModel):
 
 class WorkflowUpdate(BaseModel):
     """Partial update schema for workflow. All fields optional."""
+    schedule_settings: ScheduleSettings | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
     status: WorkflowStatus | None = None
@@ -38,6 +42,7 @@ class WorkflowUpdate(BaseModel):
 
 
 class WorkflowResponse(BaseModel):
+    schedule_settings: ScheduleSettings | None = None
     id: int
     user_id: int | None = None
     title: str

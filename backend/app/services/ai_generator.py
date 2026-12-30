@@ -139,7 +139,12 @@ def build_user_prompt(request: WorkflowGenerateRequest) -> str:
     prompt_lines = [
         f"User Goal: {request.goal}",
         f"Experience Level: {request.experience_level}",
+        f"Team size: {request.team_size}. Each task is assigned to one person.",
+        f"Start: {request.start_date}. Working weekdays (Monday=0): {request.working_days}.",
     ]
+
+    if request.deadline and request.deadline_days is None:
+        prompt_lines.append(f"Deadline: {request.deadline}")
 
     if request.deadline_days is not None:
         prompt_lines.append(f"Target Deadline: {request.deadline_days} calendar days")

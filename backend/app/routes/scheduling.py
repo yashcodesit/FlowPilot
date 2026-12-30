@@ -8,6 +8,7 @@ from app.models.task import Task
 from app.models.task_dependency import TaskDependency
 from app.models.user import User
 from app.models.workflow import Workflow
+from app.schemas.scheduling import ScheduleSettings
 from app.services.scheduler import calculate_schedule
 
 router = APIRouter(
@@ -23,6 +24,7 @@ router = APIRouter(
 )
 def schedule_workflow(
     workflow_id: int,
+    settings: ScheduleSettings | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -71,7 +73,11 @@ def schedule_workflow(
     ]
 
     try:
-        result = calculate_schedule(scheduler_input)
+        if settings is None:
+            settings = ScheduleSettings.model_validate(
+                workflow.schedule_settings or {"start_date": workflow.created_at.date()}
+            )
+        result = calculate_schedule(scheduler_input, settings)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

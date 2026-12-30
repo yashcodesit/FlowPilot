@@ -3,6 +3,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.generation import WorkflowProposal
+from app.schemas.scheduling import ScheduleSummary, TaskTiming
 
 
 class WorkflowProposalCommitRequest(BaseModel):
@@ -45,7 +46,7 @@ class CommittedDependencyResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class CommittedScheduledTaskItem(BaseModel):
+class CommittedScheduledTaskItem(TaskTiming):
     task_id: int = Field(description="Database primary key of the task.")
     task_ref: str = Field(description="Proposal task reference (e.g., T1).")
     title: str = Field(description="Task title.")
@@ -58,7 +59,7 @@ class CommittedScheduledTaskItem(BaseModel):
     earliest_finish_hour: float = Field(description="Earliest possible finish time in cumulative hours.")
 
 
-class WorkflowProposalCommitResponse(BaseModel):
+class WorkflowProposalCommitResponse(ScheduleSummary):
     workflow_id: int = Field(description="Database primary key of the newly created workflow.")
     title: str = Field(description="Workflow title.")
     description: str | None = Field(default=None, description="Workflow description.")
@@ -71,9 +72,6 @@ class WorkflowProposalCommitResponse(BaseModel):
     )
     schedule: list[CommittedScheduledTaskItem] = Field(
         description="Recalculated topological schedule using database task IDs."
-    )
-    total_duration_hours: float = Field(
-        description="Total duration in hours along the critical path of the workflow schedule."
     )
     is_persisted: bool = Field(
         default=True,

@@ -10,6 +10,7 @@ from app.models.task_dependency import TaskDependency
 from app.schemas.generation import GeneratedTaskProposal, WorkflowProposal
 from app.services.ai_generator import extract_json_content
 from app.services.proposal_validator import ProposalValidationError, validate_proposal
+from app.schemas.scheduling import ScheduleSettings
 from app.services.scheduler import calculate_schedule
 
 
@@ -93,7 +94,7 @@ def test_scheduler_parallel_dag_from_specification():
         {"id": 3, "title": "Task C", "estimated_hours": 4.0, "depends_on": [1]},
         {"id": 4, "title": "Task D", "estimated_hours": 1.0, "depends_on": [2, 3]},
     ]
-    result = calculate_schedule(tasks)
+    result = calculate_schedule(tasks, ScheduleSettings(team_size=2))
     schedule = {item["task_id"]: item for item in result["schedule"]}
 
     assert schedule[1]["earliest_start_hour"] == 0.0
@@ -119,7 +120,7 @@ def test_scheduler_disconnected_subgraphs():
         {"id": 3, "title": "Graph 2 Task X", "estimated_hours": 3.0, "depends_on": []},
         {"id": 4, "title": "Graph 2 Task Y", "estimated_hours": 2.0, "depends_on": [3]},
     ]
-    result = calculate_schedule(tasks)
+    result = calculate_schedule(tasks, ScheduleSettings(team_size=2))
     assert result["total_duration_hours"] == 10.0  # Max of (4+6=10) and (3+2=5)
 
 
