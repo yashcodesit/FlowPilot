@@ -49,7 +49,6 @@ def commit_workflow_proposal(
         # 2. Create Workflow owned by authenticated user
         workflow = Workflow(
             title=validated_proposal.title.strip(),
-            schedule_settings=validated_proposal.schedule_settings.model_dump(mode="json"),
             description=validated_proposal.description,
             user_id=user.id,
             status="draft",
@@ -107,7 +106,11 @@ def commit_workflow_proposal(
             }
             for task in ref_to_task.values()
         ]
-        schedule_result = calculate_schedule(scheduler_input, validated_proposal.schedule_settings)
+        settings = validated_proposal.schedule_settings.model_copy(update={
+            "deferred_tasks": [str(ref_to_db_id[ref]) for ref in validated_proposal.schedule_settings.deferred_tasks]
+        })
+        workflow.schedule_settings = settings.model_dump(mode="json")
+        schedule_result = calculate_schedule(scheduler_input, settings)
 
         committed_tasks = [
             CommittedTaskResponse(

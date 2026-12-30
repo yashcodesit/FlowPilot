@@ -55,6 +55,10 @@ def create_dependency(
 ):
     workflow = get_user_workflow(db, workflow_id, current_user, for_update=True)
 
+    deferred = (workflow.schedule_settings or {}).get("deferred_tasks", [])
+    if str(dependency_data.depends_on_task_id) in deferred and str(task_id) not in deferred:
+        raise HTTPException(status_code=422, detail="Restore the prerequisite to the schedule first.")
+
     task = db.get(Task, task_id)
     prerequisite = db.get(Task, dependency_data.depends_on_task_id)
 

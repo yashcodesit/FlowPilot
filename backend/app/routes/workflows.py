@@ -68,6 +68,8 @@ def create_workflow(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if workflow_data.schedule_settings.deferred_tasks:
+        raise HTTPException(status_code=422, detail="New workflows have no tasks to set aside.")
     try:
         workflow = Workflow(
             title=workflow_data.title.strip(),
@@ -184,6 +186,11 @@ def update_workflow(
 
     update_fields = workflow_data.model_dump(exclude_unset=True)
 
+    if "schedule_settings" in update_fields:
+        deferred = (workflow.schedule_settings or {}).get("deferred_tasks", [])
+        requested = workflow_data.schedule_settings
+        if deferred != (requested.deferred_tasks if requested else []):
+            raise HTTPException(status_code=422, detail="Use the schedule endpoint to change optional tasks.")
     if workflow_data.schedule_settings is not None:
         update_fields["schedule_settings"] = workflow_data.schedule_settings.model_dump(mode="json")
 

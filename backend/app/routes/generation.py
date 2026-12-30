@@ -6,6 +6,7 @@ from app.core.rate_limiter import limiter
 from app.models.user import User
 from app.schemas.generation import (
     ScheduledTaskItem,
+    WorkflowProposal,
     WorkflowChatRequest,
     WorkflowChatResponse,
     WorkflowGenerateRequest,
@@ -53,6 +54,12 @@ def generate_workflow(
             detail=exc.message,
         ) from exc
 
+    raw_proposal.schedule_settings = ScheduleSettings.model_validate(payload.model_dump(exclude={"deferred_tasks"}))
+    return preview_proposal(raw_proposal)
+
+
+@router.post("/proposals/preview", dependencies=[Depends(get_current_user)])
+def preview_proposal(raw_proposal: WorkflowProposal) -> WorkflowGenerationResponse:
     # 2. Validate structural and relational integrity of proposal
     try:
         validated_proposal = validate_proposal(raw_proposal)
@@ -69,6 +76,7 @@ def generate_workflow(
     scheduler_input = [
         {
             "id": ref_to_id[t.ref],
+            "ref": t.ref,
             "title": t.title,
             "estimated_hours": t.estimated_hours,
             "depends_on": [ref_to_id[dep] for dep in t.depends_on],
@@ -77,8 +85,7 @@ def generate_workflow(
     ]
 
     try:
-        settings = ScheduleSettings.model_validate(payload.model_dump())
-        validated_proposal.schedule_settings = settings
+        settings = validated_proposal.schedule_settings
         schedule_result = calculate_schedule(scheduler_input, settings)
     except ValueError as exc:
         raise HTTPException(

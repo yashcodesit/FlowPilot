@@ -39,6 +39,11 @@ def calculate_schedule(tasks: list[dict], settings: ScheduleSettings | None = No
     """
 
     settings = settings or ScheduleSettings()
+    deferred = set(settings.deferred_tasks)
+    if deferred:
+        tasks = [task for task in tasks if str(task.get("ref", task["id"])) not in deferred]
+        if not tasks:
+            raise ValueError("Keep at least one task in the schedule.")
     task_by_id = {task["id"]: task for task in tasks}
 
     if len(task_by_id) != len(tasks):

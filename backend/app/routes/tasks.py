@@ -236,7 +236,7 @@ def delete_task(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    workflow = get_user_workflow(db, workflow_id, current_user)
+    workflow = get_user_workflow(db, workflow_id, current_user, for_update=True)
 
     task = db.get(Task, task_id)
 
@@ -247,6 +247,14 @@ def delete_task(
         )
 
     try:
+        settings = workflow.schedule_settings or {}
+        deferred = settings.get("deferred_tasks", [])
+        if deferred:
+            remaining = [ref for ref in deferred if ref != str(task_id)]
+            count = db.scalar(select(func.count()).select_from(Task).where(Task.workflow_id == workflow.id))
+            workflow.schedule_settings = {
+                **settings, "deferred_tasks": remaining if count - 1 > len(remaining) else [],
+            }
         db.delete(task)
         db.commit()
     except SQLAlchemyError as exc:

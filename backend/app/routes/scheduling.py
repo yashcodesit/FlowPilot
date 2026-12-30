@@ -2,12 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_current_user
+from app.core.auth import get_current_user, get_user_workflow
 from app.db.session import get_db
 from app.models.task import Task
 from app.models.task_dependency import TaskDependency
 from app.models.user import User
-from app.models.workflow import Workflow
 from app.schemas.scheduling import ScheduleSettings
 from app.services.scheduler import calculate_schedule
 
@@ -25,16 +24,11 @@ router = APIRouter(
 def schedule_workflow(
     workflow_id: int,
     settings: ScheduleSettings | None = None,
+    apply: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    workflow = db.get(Workflow, workflow_id)
-
-    if workflow is None or workflow.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Workflow not found.",
-        )
+    workflow = get_user_workflow(db, workflow_id, current_user, for_update=apply)
 
     tasks = db.scalars(
         select(Task)
@@ -77,6 +71,17 @@ def schedule_workflow(
             settings = ScheduleSettings.model_validate(
                 workflow.schedule_settings or {"start_date": workflow.created_at.date()}
             )
+        deferred = set(settings.deferred_tasks)
+        if not deferred.issubset(map(str, task_ids)):
+            raise ValueError("Only tasks in this workflow can be set aside.")
+        added = deferred.difference((workflow.schedule_settings or {}).get("deferred_tasks", []))
+        if any(str(task.id) in added and task.status == "completed" for task in tasks):
+            raise ValueError("Completed work cannot be set aside.")
+        if deferred and any(
+            str(task.id) not in deferred and deferred.intersection(map(str, prerequisites_by_task[task.id]))
+            for task in tasks
+        ):
+            raise ValueError("A scheduled task still needs one of the selected tasks.")
         result = calculate_schedule(scheduler_input, settings)
     except ValueError as exc:
         raise HTTPException(
@@ -84,8 +89,13 @@ def schedule_workflow(
             detail=str(exc),
         ) from exc
 
+    title = workflow.title
+    if apply:
+        workflow.schedule_settings = settings.model_dump(mode="json")
+        db.commit()
+
     return {
-        "workflow_id": workflow.id,
-        "workflow_title": workflow.title,
+        "workflow_id": workflow_id,
+        "workflow_title": title,
         **result,
     }

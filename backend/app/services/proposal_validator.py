@@ -127,4 +127,12 @@ def validate_proposal(proposal: WorkflowProposal) -> WorkflowProposal:
     except nx.NetworkXNoCycle:
         pass
 
+    deferred = set(proposal.schedule_settings.deferred_tasks)
+    if deferred:
+        active = [task for task in proposal.tasks if task.ref not in deferred]
+        if not active or not deferred.issubset({task.ref for task in proposal.tasks}):
+            raise ProposalValidationError("Choose valid optional tasks and keep at least one scheduled task.")
+        if any(deferred.intersection(task.depends_on) for task in active):
+            raise ProposalValidationError("A scheduled task still needs one of the selected tasks.")
+
     return proposal

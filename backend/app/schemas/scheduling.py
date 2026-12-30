@@ -9,6 +9,7 @@ def today_utc() -> date:
 
 
 class ScheduleSettings(BaseModel):
+    deferred_tasks: list[str] = Field(default_factory=list, description="Task refs in drafts or string IDs after saving.")
     team_size: int = Field(default=1, ge=1, strict=True)
     hours_per_day: float = Field(default=8, gt=0, le=24, strict=True)
     working_days: list[Annotated[int, Field(strict=True, ge=0, le=6)]] = Field(
@@ -17,6 +18,13 @@ class ScheduleSettings(BaseModel):
     )
     start_date: date = Field(default_factory=today_utc)
     deadline: date | None = Field(default=None, description="Inclusive calendar deadline.")
+
+    @field_validator("deferred_tasks")
+    @classmethod
+    def unique_tasks(cls, refs: list[str]) -> list[str]:
+        if len(set(refs)) != len(refs):
+            raise ValueError("Select each task only once.")
+        return refs
 
     @field_validator("working_days")
     @classmethod

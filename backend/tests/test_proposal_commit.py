@@ -81,6 +81,57 @@ def sample_proposal():
     }
 
 
+def test_preview_requires_login(unauthenticated_client, sample_proposal):
+    response = unauthenticated_client.post("/workflows/proposals/preview", json=sample_proposal["proposal"])
+    assert response.status_code == 401
+
+
+def test_deferred_task_cannot_become_a_prerequisite_and_can_be_removed(client, sample_proposal):
+    proposal = sample_proposal["proposal"]
+    proposal["schedule_settings"] = {"deferred_tasks": ["T4"]}
+    proposal["tasks"][-1]["depends_on"] = []
+    saved = client.post("/workflows/proposals/commit", json=sample_proposal).json()
+    path = f"/workflows/{saved['workflow_id']}"
+    first, last = saved["tasks"][0]["id"], saved["tasks"][-1]["id"]
+    response = client.post(f"{path}/tasks/{first}/dependencies", json={"depends_on_task_id": last})
+    assert response.status_code == 422
+    assert client.delete(f"{path}/tasks/{last}").status_code == 204
+    assert client.post(path + "/schedule").json()["schedule_settings"]["deferred_tasks"] == []
+
+
+def test_preview_commit_and_restore_optional_work(client, sample_proposal, db_session):
+    proposal = sample_proposal["proposal"]
+    settings = {"start_date": "2026-01-05", "deadline": "2026-01-09", "hours_per_day": 4}
+    proposal["schedule_settings"] = {**settings, "deferred_tasks": ["T4"]}
+    preview = client.post("/workflows/proposals/preview", json=proposal).json()
+    assert preview["fits"] and preview["finish_date"] == "2026-01-09"
+    assert preview["total_work_hours"] == 20
+    assert db_session.scalar(select(Workflow)) is None
+
+    saved = client.post("/workflows/proposals/commit", json=sample_proposal).json()
+    assert len(saved["tasks"]) == 4 and len(saved["schedule"]) == 3
+    path = f"/workflows/{saved['workflow_id']}"
+    schedule = path + "/schedule"
+    original = client.post(schedule).json()
+    assert original["schedule_settings"]["deferred_tasks"] == [str(saved["tasks"][-1]["id"])]
+    restored = client.post(schedule, json=settings).json()
+    assert not restored["fits"] and restored["total_work_hours"] == 24
+    assert client.post(schedule).json() == original
+    invalid = {**settings, "deferred_tasks": [str(saved["tasks"][0]["id"])]}
+    assert client.post(schedule + "?apply=true", json=invalid).status_code == 422
+    assert client.patch(path, json={"schedule_settings": invalid}).status_code == 422
+    assert client.post(schedule).json() == original
+    assert client.post(schedule + "?apply=true", json=settings).json() == restored
+    assert client.post(schedule).json() == restored
+
+
+@pytest.mark.parametrize("refs", [["T2"], ["T5"], ["T4", "T4"], ["T1", "T2", "T3", "T4"]])
+def test_invalid_optional_tasks(client, sample_proposal, refs):
+    sample_proposal["proposal"]["schedule_settings"] = {"deferred_tasks": refs}
+    assert client.post("/workflows/proposals/preview", json=sample_proposal["proposal"]).status_code == 422
+    assert client.post("/workflows/proposals/commit", json=sample_proposal).status_code == 422
+
+
 def test_commit_proposal_success(client, sample_proposal, sample_user, db_session):
     """1. Successfully commit a valid proposal and verify complete atomic persistence."""
     response = client.post("/workflows/proposals/commit", json=sample_proposal)
