@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import { localDate } from '../components/workflow/calendar';
 import {
   Task,
   TaskCreateRequest,
@@ -32,7 +33,7 @@ export const tasksApi = {
   },
 
   updateStatus: async (workflowId: number, taskId: number, status: TaskStatus, signal?: AbortSignal): Promise<Task> => {
-    const payload: TaskStatusUpdateRequest = { status };
+    const payload: TaskStatusUpdateRequest = { status, day: localDate() };
     const response = await apiClient.patch<Task>(`/workflows/${workflowId}/tasks/${taskId}/status`, payload, { signal });
     return response.data;
   },

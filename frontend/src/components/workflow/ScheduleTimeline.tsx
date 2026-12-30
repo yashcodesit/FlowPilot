@@ -52,6 +52,8 @@ interface Props {
 }
 
 function verdict(plan: PlanSchedule) {
+  if (plan.paused_task_ids?.length) return 'Blocked';
+  if (!plan.schedule.length && plan.remaining_start) return 'All scheduled work done';
   if (!plan.schedule.length) return 'No tasks scheduled';
   if (plan.fits == null) return 'No deadline';
   return plan.fits ? 'Fits' : "Doesn't fit";
@@ -128,7 +130,8 @@ function TaskState({ node, onStatus }: { node: GraphNode; onStatus: NonNullable<
         finally { setBusy(false); }
       }}>
       <option value="pending">Pending</option><option value="in_progress">In progress</option>
-      <option value="blocked">Blocked</option><option value="completed">Completed</option>
+      <option value="blocked">Blocked</option><option value="late">Late</option>
+      <option value="completed">Done</option>
     </select>
     {error && <p role="alert">{error}</p>}
   </div>;
@@ -152,8 +155,10 @@ export function ScheduleTimeline({ nodes, plan, onEdit, onAdjust, onStatus, onRe
     return workday && row?.start_date && row.finish_date && row.start_date <= today && today <= row.finish_date &&
       node.status !== 'completed' && node.status !== 'blocked';
   });
-  const first = settings ? dayNumber(settings.start_date) : 0;
-  const span = plan?.finish_date ? Math.max(1, dayNumber(plan.finish_date) - first + 1) : 1;
+  const first = settings ? dayNumber(plan?.remaining_start ?? settings.start_date) : 0;
+  const span = Math.max(1, ...Array.from(timings.values(), row =>
+    row.finish_date ? dayNumber(row.finish_date) - first + 1 : 1));
+  const paused = new Set(plan?.paused_task_ids);
   const missing = nodes.some(node => node.estimated_hours == null);
   if (!nodes.length) return <p>No tasks yet. Add a task to start planning.</p>;
   return <section className="plan" aria-label="Project schedule">
@@ -162,7 +167,8 @@ export function ScheduleTimeline({ nodes, plan, onEdit, onAdjust, onStatus, onRe
         <div><span>Deadline · {settings.deadline ? dateLabel(settings.deadline) : 'Open'}</span>
           <h2>{verdict(plan)}</h2></div>
         <div><span>Estimated finish</span><h3>{dateLabel(plan.finish_date)}</h3>
-          <p>{plan.working_days_required} working days · {plan.total_work_hours}h of work</p></div>
+          <p>{paused.size ? 'Resolve blockers to estimate the finish.' :
+            plan.working_days_required + ' working days · ' + plan.total_work_hours + 'h of work'}</p></div>
         <div><span>Today · {dateLabel(today)}</span>
           {current.length ? current.map(node => <button key={node.id} className="today-task" onClick={() => onEdit(node.id)}>
             {node.label}<ArrowRight size={15} /></button>) : <p>No open tasks scheduled today.</p>}
@@ -187,6 +193,7 @@ export function ScheduleTimeline({ nodes, plan, onEdit, onAdjust, onStatus, onRe
       <DependencyGraph nodes={nodes} onSelectNode={onEdit} />
     </> : <>
       <p>Critical tasks have no spare time. A delay moves the estimated finish. Select a task to edit it.</p>
+      {onStatus && <p>Done frees up time. Blocked pauses dependent tasks. Late adds one working day to the estimate.</p>}
       <div className="plan-rows">
         {rows.map(node => {
           const row = timings.get(String(node.id));
@@ -196,11 +203,13 @@ export function ScheduleTimeline({ nodes, plan, onEdit, onAdjust, onStatus, onRe
             <button type="button" onClick={() => onEdit(node.id)}>
               <span><strong>{node.label}</strong> <Pencil size={13} aria-hidden="true" />
                 <small>{node.estimated_hours == null ? 'Estimate required' : node.estimated_hours + 'h estimate'}
+                  {node.status === 'late' && row && ' + 1 working day'}
                   {settings && settings.team_size > 1 && row?.worker && ' · Person ' + row.worker}
                   {row?.is_critical ? <b><Diamond size={11} fill="currentColor" /> Critical</b> :
                     row?.slack_hours != null && ' · ' + row.slack_hours + 'h slack'}</small>
               </span>
-              <span>{skipped ? 'Set aside' : dated ? <>
+              <span>{skipped ? 'Set aside' : node.status === 'completed' ? 'Finished' :
+                paused.has(Number(node.id)) ? (node.status === 'blocked' ? 'Paused' : 'Waiting on a blocker') : dated ? <>
                 {dateLabel(row.start_date)}{row.start_date !== row.finish_date && ' – ' + dateLabel(row.finish_date)}
                 <span className="plan-track"><i className={row.is_critical ? 'critical' : ''}
                   style={{ marginLeft: (dayNumber(row.start_date!) - first) / span * 100 + '%',

@@ -20,6 +20,8 @@ export interface Timing {
 }
 
 export interface PlanSchedule {
+  paused_task_ids?: number[];
+  remaining_start?: string;
   schedule_settings?: CalendarSettings;
   schedule: Timing[];
   finish_date?: string | null;

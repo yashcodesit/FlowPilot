@@ -93,12 +93,12 @@ describe('WorkflowDetailPage', () => {
       },
     ]);
 
-    vi.mocked(schedulingApi.getSchedule).mockResolvedValue({
+    const initialSchedule = {
       workflow_id: 55,
       workflow_title: 'Infrastructure Automation',
       schedule: [
         {
-          task_id: 501,
+          task_id: 501, start_date: '2026-10-26', finish_date: '2026-10-26',
           title: 'Provision VPC',
           estimated_hours: 3.5,
           depends_on: [],
@@ -107,7 +107,8 @@ describe('WorkflowDetailPage', () => {
         },
       ],
       total_duration_hours: 3.5,
-    });
+    };
+    vi.mocked(schedulingApi.getSchedule).mockResolvedValue(initialSchedule);
 
     render(
       <MemoryRouter initialEntries={['/workflows/55']}>
@@ -124,20 +125,23 @@ describe('WorkflowDetailPage', () => {
       expect(screen.getAllByText('Provision VPC')).toHaveLength(1);
     });
 
-    // Change Task Status to "in_progress"
+    vi.mocked(schedulingApi.getSchedule).mockResolvedValueOnce({
+      ...initialSchedule, schedule: [{ ...initialSchedule.schedule[0], start_date: '2026-10-27', finish_date: '2026-10-28' }],
+    });
     const statusSelect = screen.getByDisplayValue('Pending');
-    fireEvent.change(statusSelect, { target: { value: 'in_progress' } });
+    fireEvent.change(statusSelect, { target: { value: 'late' } });
 
     await waitFor(() => {
-      expect(tasksApi.updateStatus).toHaveBeenCalledWith(55, 501, 'in_progress', expect.any(AbortSignal));
+      expect(tasksApi.updateStatus).toHaveBeenCalledWith(55, 501, 'late', expect.any(AbortSignal));
     });
+    expect(await screen.findByText(/→ 2026-10-27 – 2026-10-28/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Provision VPC/ }));
     fireEvent.change(screen.getByLabelText('Estimated hours'), { target: { value: '6' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save task' }));
     await waitFor(() => expect(tasksApi.update).toHaveBeenCalledWith(
       55, 501, expect.objectContaining({ estimated_hours: 6 }), expect.any(AbortSignal)));
-    await waitFor(() => expect(schedulingApi.getSchedule).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(schedulingApi.getSchedule).toHaveBeenCalledTimes(3));
   });
 
   it('rolls back only the failed card and identifies missing estimates', async () => {

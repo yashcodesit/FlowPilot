@@ -1,5 +1,5 @@
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
-export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'blocked';
+export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'blocked' | 'late';
 
 export interface Task {
   id: number;
@@ -31,6 +31,7 @@ export interface TaskUpdateRequest {
 
 export interface TaskStatusUpdateRequest {
   status: TaskStatus;
+  day: string;
 }
 
 export interface TaskDependency {

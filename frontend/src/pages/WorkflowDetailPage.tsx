@@ -30,6 +30,8 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [scheduleData, setScheduleData] = useState<WorkflowScheduleResponse | null>(null);
+  const [changes, setChanges] = useState<string[]>([]);
+  const scheduleVersion = useRef(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<GraphNode | null>(null);
@@ -49,6 +51,8 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
   const [isAddingDep, setIsAddingDep] = useState<boolean>(false);
 
   const fetchWorkflowData = useCallback(async (signal: AbortSignal) => {
+    scheduleVersion.current++;
+    setChanges([]);
     if (signal.aborted) return;
     if (isNaN(numericWorkflowId)) {
       setError('Invalid workflow ID.');
@@ -66,7 +70,7 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
       if (signal.aborted) return;
       setWorkflow(wf);
       setTasks(taskList);
-      const schedule = taskList.every(task => task.estimated_hours != null)
+      const schedule = taskList.every(task => task.status === 'completed' || task.estimated_hours != null)
         ? await schedulingApi.getSchedule(numericWorkflowId, signal).catch(() => null)
         : null;
       if (!signal.aborted) setScheduleData(schedule);
@@ -101,6 +105,33 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
       ));
       throw err;
     }
+    const signal = route.current!.signal;
+    const version = ++scheduleVersion.current;
+    if (tasks.some(t => t.estimated_hours == null && (t.id === taskId ? newStatus : t.status) !== 'completed')) {
+      setScheduleData(null);
+      setChanges([]);
+      return;
+    }
+    const next = await schedulingApi.getSchedule(numericWorkflowId, signal).catch(() => null);
+    if (signal.aborted || version !== scheduleVersion.current) return;
+    setScheduleData(next);
+    if (!next) {
+      setChanges([]);
+      setError('Status saved. Could not refresh the schedule. Retry to see new dates.');
+      return;
+    }
+    const describe = (plan: WorkflowScheduleResponse | null, id: number) => {
+      if (plan?.paused_task_ids?.includes(id)) return 'Paused';
+      const row = plan?.schedule.find(item => item.task_id === id);
+      if (!row) return 'Off timeline';
+      return row.start_date === row.finish_date ? row.finish_date : row.start_date + ' – ' + row.finish_date;
+    };
+    const moved = tasks.flatMap(task => {
+      const before = describe(scheduleData, task.id);
+      const after = task.id === taskId && newStatus === 'completed' ? 'Done' : describe(next, task.id);
+      return before === after ? [] : [task.title + ' · ' + before + ' → ' + after];
+    });
+    setChanges(moved.length ? moved : ['No task dates changed.']);
   };
 
   // Create Task manually
@@ -252,13 +283,22 @@ const WorkflowDetail = ({ numericWorkflowId }: { numericWorkflowId: number }) =>
 
       <ErrorAlert message={error || ''} onDismiss={() => setError(null)} />
 
+      {changes.length > 0 && <div className="card" role="status">
+        <strong>Schedule updated</strong>
+        {changes.map((change, i) => <p key={i}>{change}</p>)}
+        <Button size="sm" variant="outline" onClick={() => setChanges([])}>Dismiss</Button>
+      </div>}
       <ScheduleTimeline nodes={graphNodes} plan={scheduleData}
         onEdit={id => setEditing(graphNodes.find(node => node.id === id) ?? null)}
         onRetry={() => fetchWorkflowData(route.current!.signal)}
         onStatus={handleStatusChange}
         onAdjust={async (settings, apply) => {
           const result = await schedulingApi.adjust(numericWorkflowId, settings, apply, route.current!.signal);
-          if (apply) setScheduleData(result);
+          if (apply) {
+            scheduleVersion.current++;
+            setChanges([]);
+            setScheduleData(result);
+          }
           return result;
         }} />
       {editing && <TaskEditor node={editing} nodes={graphNodes} onClose={() => setEditing(null)}
