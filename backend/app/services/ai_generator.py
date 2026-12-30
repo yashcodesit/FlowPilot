@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from copy import copy
 import json
 import logging
 import os
@@ -11,7 +12,8 @@ import httpx
 from pydantic import ValidationError
 
 from app.core.config import validate_provider_url
-from app.schemas.generation import WorkflowChatRequest, WorkflowGenerateRequest, WorkflowProposal
+from app.schemas.generation import ProviderPlan, WorkflowChatRequest, WorkflowGenerateRequest, WorkflowProposal
+from app.services.proposal_validator import ProposalValidationError, validate_proposal
 
 load_dotenv()
 
@@ -105,7 +107,8 @@ def build_system_prompt() -> str:
         "    {\n"
         '      "ref": "T1",\n'
         '      "title": "<Actionable task title>",\n'
-        '      "description": "<Task description>",\n'
+        '      "description": "<Specific steps, tools and deliverable>",\n'
+        '      "done_when": "<One observable test of the result, up to 500 characters>",\n'
         '      "priority": "low" | "medium" | "high" | "urgent",\n'
         '      "estimated_hours": 2.0,\n'
         '      "depends_on": []\n'
@@ -115,7 +118,7 @@ def build_system_prompt() -> str:
         "Planning Guidelines:\n"
         "1. Decompose the goal into 3 to 15 logical, actionable tasks.\n"
         '2. Assign each task a unique reference like "T1", "T2", "T3", etc.\n'
-        "3. Provide realistic estimated durations in hours (positive float numbers).\n"
+        "3. Provide realistic estimated durations in hours (numbers between 0.1 and 10000).\n"
         "4. Assign appropriate priorities: 'low', 'medium', 'high', 'urgent'.\n"
         "5. Identify prerequisite dependencies ('depends_on' as a list of prerequisite task refs).\n"
         "   - Independent tasks must have an empty 'depends_on' list.\n"
@@ -124,7 +127,10 @@ def build_system_prompt() -> str:
         "6. Explain the workflow in 2-4 plain sentences in description. Name the first action, "
         "what can happen in parallel, which handoffs matter and how to verify the final result.\n"
         "   - Start each task title with a concrete verb. In each task description explain how to do it, "
-        "why it matters, and what observable result means it is done. Use the user's language and skill level.\n"
+        "why it matters, and what output to hand off. Use the user's language and skill level.\n"
+        "   - In done_when name verifiable evidence. Example for Test checkout: A test order produces "
+        "a receipt with the correct total. Never repeat the title or say only that work is complete.\n"
+        "   - Respect the supplied starting point. Skip completed steps. Verify the user's success criteria.\n"
         "   - Use only direct prerequisites. Link tasks when one needs another's output. Keep independent "
         "work parallel. When several deliverables are required together, connect them to their shared next step.\n"
         "   - Respect stated resources, budget, deadline and team size. Flag assumptions and trade-offs in "
@@ -151,6 +157,11 @@ def build_user_prompt(request: WorkflowGenerateRequest) -> str:
 
     if request.hours_per_day is not None:
         prompt_lines.append(f"Available Daily Effort: {request.hours_per_day} hours/day")
+
+    for label, value in (("Audience", request.audience), ("Success criteria", request.success_criteria),
+                         ("Already available", request.starting_point)):
+        if value and value.strip():
+            prompt_lines.append(f"{label}: {value.strip()}")
 
     if request.additional_context:
         prompt_lines.append(f"Additional Context / Constraints: {request.additional_context}")
@@ -289,11 +300,11 @@ class OpenAICompatibleWorkflowGenerator(AIWorkflowProvider):
             {"role": "user", "content": build_user_prompt(request)},
         ], structured=True)
         try:
-            return WorkflowProposal.model_validate(extract_and_parse_json(content))
-        except ValidationError as exc:
-            logger.error("Failed to validate %s output against WorkflowProposal (%d errors).",
-                         self.provider_name, exc.error_count())
-            raise AIParsingError("Could not validate structured output from AI provider.") from exc
+            plan = ProviderPlan.model_validate(extract_and_parse_json(content))
+            return validate_proposal(WorkflowProposal.model_validate(plan.model_dump()))
+        except (ValidationError, ProposalValidationError) as exc:
+            logger.warning("Failed to validate %s plan (%s).", self.provider_name, type(exc).__name__)
+            raise AIParsingError("The generated plan did not pass validation. Please try again.") from exc
 
     def answer_question(self, request: WorkflowChatRequest) -> str:
         messages = [
@@ -435,16 +446,6 @@ class OpenAICompatibleWorkflowGenerator(AIWorkflowProvider):
                         response.status_code,
                     )
                     err_detail = f"{self.provider_name} service provider error."
-                    try:
-                        err_json = response.json()
-                        if isinstance(err_json, dict) and "error" in err_json:
-                            err_obj = err_json["error"]
-                            if isinstance(err_obj, dict) and "message" in err_obj:
-                                err_detail = f"{self.provider_name} service provider error: {err_obj['message']}"
-                            elif isinstance(err_obj, str):
-                                err_detail = f"{self.provider_name} service provider error: {err_obj}"
-                    except Exception:
-                        pass
 
                     if response.status_code in (500, 502, 503) and attempt < self.max_retries:
                         time.sleep(1.5 * (2 ** attempt))
@@ -459,13 +460,13 @@ class OpenAICompatibleWorkflowGenerator(AIWorkflowProvider):
                     logger.error("%s API returned non-JSON payload: %s", self.provider_name, type(exc).__name__)
                     raise AIParsingError(f"{self.provider_name} service returned an unreadable response.") from exc
 
-                choices = data.get("choices")
+                choices = data.get("choices") if isinstance(data, dict) else None
                 if not choices or not isinstance(choices, list):
                     logger.error("%s API response missing valid choices array.", self.provider_name)
                     raise AIParsingError(f"{self.provider_name} service returned an unexpected response structure.")
 
-                message = choices[0].get("message", {})
-                raw_content = message.get("content")
+                message = choices[0].get("message") if isinstance(choices[0], dict) else None
+                raw_content = message.get("content") if isinstance(message, dict) else None
                 if not raw_content or not isinstance(raw_content, str) or not raw_content.strip():
                     logger.error("%s API response choice contained empty content.", self.provider_name)
                     raise AIParsingError(f"{self.provider_name} service returned an empty response.")
@@ -558,12 +559,43 @@ class WorkflowAIGenerator(GroqWorkflowGenerator):
     pass
 
 
+class PlanGenerator(AIWorkflowProvider):
+    """Use one alternate attempt for invalid output or a failed provider."""
+
+    def __init__(self, primary: OpenAICompatibleWorkflowGenerator,
+                 backup: OpenAICompatibleWorkflowGenerator | None = None):
+        self.chat = primary
+        # Keep transport retries for chat. For plans, share one retry budget
+        # across transport failures, malformed JSON and invalid task graphs.
+        self.primary = copy(primary)
+        self.primary.timeout = min(primary.timeout, 65)
+        self.primary.max_retries = 0
+        self.backup = copy(backup) if backup else None
+        if self.backup:
+            self.backup.timeout = min(self.backup.timeout, 85)
+            self.backup.max_retries = 0
+
+    def generate_proposal(self, request: WorkflowGenerateRequest) -> WorkflowProposal:
+        try:
+            return self.primary.generate_proposal(request)
+        except AIServiceError as exc:
+            alternate = self.backup
+            if alternate is None and self.chat.max_retries > 0 and self.primary.api_key:
+                alternate = self.primary
+            if alternate is None:
+                raise
+            logger.warning("%s plan failed (%s). Trying %s.",
+                           self.primary.provider_name, type(exc).__name__, alternate.provider_name)
+        return alternate.generate_proposal(request)
+
+    def answer_question(self, request: WorkflowChatRequest) -> str:
+        return self.chat.answer_question(request)
+
+
 def get_ai_generator() -> AIWorkflowProvider:
-    """
-    FastAPI dependency providing the active AI generator instance based on
-    the AI_PROVIDER environment variable ('groq' or 'nvidia'). Defaults to Groq.
-    """
-    provider = os.getenv("AI_PROVIDER", "groq").lower().strip()
-    if provider == "nvidia":
-        return NvidiaWorkflowGenerator()
-    return GroqWorkflowGenerator()
+    providers = [(GroqWorkflowGenerator, "GROQ_API_KEY"), (NvidiaWorkflowGenerator, "NVIDIA_API_KEY")]
+    if os.getenv("AI_PROVIDER", "groq").lower().strip() == "nvidia":
+        providers.reverse()
+    configured = [provider for provider, key in providers if os.getenv(key, "").strip()]
+    primary = (configured[0] if configured else providers[0][0])()
+    return PlanGenerator(primary, configured[1]() if len(configured) > 1 else None)

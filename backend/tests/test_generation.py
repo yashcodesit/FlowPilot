@@ -478,7 +478,8 @@ def test_nvidia_generator_success():
                             "role": "assistant",
                             "content": (
                                 '{"title": "Mock Website Launch", "description": "Launch description", '
-                                '"tasks": [{"ref": "T1", "title": "Planning", "description": "Plan", '
+                                '"tasks": [{"ref": "T1", "title": "List launch pages", "description": "Write a sitemap", '
+                                '"done_when": "The sitemap lists each page and its owner.", '
                                 '"priority": "high", "estimated_hours": 3.5, "depends_on": []}]}'
                             ),
                         },
@@ -541,7 +542,8 @@ def test_nvidia_generator_markdown_wrapped_json():
                             "content": (
                                 "```json\n"
                                 '{"title": "Markdown Proposal", "description": "Desc", "tasks": ['
-                                '{"ref": "T1", "title": "Setup", "priority": "medium", "estimated_hours": 2.0, "depends_on": []}'
+                                '{"ref": "T1", "title": "Configure CI", "description": "Add a build job", '
+                                '"done_when": "A commit triggers a green build.", "priority": "medium", "estimated_hours": 2.0, "depends_on": []}'
                                 "]}\n"
                                 "```"
                             ),
@@ -642,7 +644,7 @@ def test_nvidia_generator_provider_error():
         generator.generate_proposal(WorkflowGenerateRequest(goal="Build app"))
 
     assert exc_info.value.status_code == 502
-    assert "Internal inference engine error" in str(exc_info.value.message)
+    assert "Internal inference engine error" not in str(exc_info.value.message)
 
 
 def test_nvidia_generator_network_error():
@@ -757,6 +759,7 @@ def test_nvidia_generator_malformed_title_keys():
             '      "ref: ": "T1",\n'
             '      "title: ": "Setup Shopify Store",\n'
             '      "description": "Configure domain and payment gateway",\n'
+            '      "done_when": "A test payment succeeds on the store domain.",\n'
             '      "priority": "high",\n'
             '      " estimated_hours ": 4.0,\n'
             '      "depends_on": []\n'
@@ -764,6 +767,8 @@ def test_nvidia_generator_malformed_title_keys():
             '    {\n'
             '      "ref": "T2",\n'
             '      "title: ": "Add Products",\n'
+            '      "description": "Upload product photos and prices",\n'
+            '      "done_when": "Each listing displays its price and photo.",\n'
             '      "priority": "medium",\n'
             '      "estimated_hours": 3.0,\n'
             '      "depends_on": ["T1"]\n'
@@ -838,8 +843,9 @@ def test_nvidia_generator_retry_success():
                         "message": {
                             "role": "assistant",
                             "content": (
-                                '{"title": "Retry Succeeded", "tasks": ['
-                                '{"ref": "T1", "title": "First Step", "priority": "low", "estimated_hours": 1.0, "depends_on": []}'
+                                '{"title": "Retry Succeeded", "description": "Test retries", "tasks": ['
+                                '{"ref": "T1", "title": "Run retry test", "description": "Simulate one timeout", '
+                                '"done_when": "The next attempt succeeds.", "priority": "low", "estimated_hours": 1.0, "depends_on": []}'
                                 ']}'
                             ),
                         }
@@ -920,6 +926,7 @@ def test_groq_generator_successful_generation():
             '      "ref": "T1",\n'
             '      "title": "Scaffold Project",\n'
             '      "description": "Initialize codebase",\n'
+            '      "done_when": "The app starts locally.",\n'
             '      "priority": "high",\n'
             '      "estimated_hours": 3.0,\n'
             '      "depends_on": []\n'
@@ -928,6 +935,7 @@ def test_groq_generator_successful_generation():
             '      "ref": "T2",\n'
             '      "title": "Setup CI/CD",\n'
             '      "description": "Configure GitHub Actions",\n'
+            '      "done_when": "A pull request starts the build.",\n'
             '      "priority": "medium",\n'
             '      "estimated_hours": 2.0,\n'
             '      "depends_on": ["T1"]\n'

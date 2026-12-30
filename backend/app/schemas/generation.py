@@ -9,6 +9,9 @@ ExperienceLevel = Literal["beginner", "intermediate", "advanced"]
 
 
 class WorkflowGenerateRequest(ScheduleSettings):
+    audience: str | None = Field(default=None, max_length=250)
+    success_criteria: str | None = Field(default=None, max_length=250)
+    starting_point: str | None = Field(default=None, max_length=250)
     goal: str = Field(
         min_length=3,
         max_length=5000,
@@ -64,6 +67,7 @@ class WorkflowGenerateRequest(ScheduleSettings):
 
 
 class GeneratedTaskProposal(BaseModel):
+    done_when: str | None = Field(default=None, max_length=500, pattern=r"\S")
     ref: str = Field(
         min_length=1,
         max_length=20,
@@ -166,6 +170,34 @@ class WorkflowProposal(BaseModel):
         if not cleaned:
             raise ValueError("Workflow title cannot be empty or whitespace-only.")
         return cleaned
+
+
+class ProviderTask(GeneratedTaskProposal):
+    """AI output is stricter than editable drafts and legacy tasks."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+    description: str = Field(min_length=8, max_length=1000)
+    done_when: str = Field(min_length=8, max_length=500)
+    estimated_hours: float = Field(ge=0.1, le=10000)
+    depends_on: list[str] = Field(max_length=30)
+    priority: TaskPriority
+
+    @model_validator(mode="after")
+    def check_action(self):
+        title = self.title.casefold().strip(" .")
+        criterion = self.done_when.casefold().strip(" .")
+        if len(title) < 4 or title in {"planning", "research", "implementation", "testing", "do work"}:
+            raise ValueError("Specify a concrete task.")
+        if criterion in {title, "task complete", "task completed", "task is done", "task is complete",
+                         "completed", "work is done", "when done", "done when done"}:
+            raise ValueError("Specify an observable completion check.")
+        return self
+
+
+class ProviderPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=1000)
+    tasks: list[ProviderTask] = Field(min_length=1, max_length=30)
 
 
 class ScheduledTaskItem(TaskTiming):
