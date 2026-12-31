@@ -15,7 +15,7 @@
     <meta property="og:url" content="https://flowpilot-web-4gb2.onrender.com/" />
     <meta name="twitter:card" content="summary" />
     <script>
-      if (location.pathname !== '/') {
+      if (location.pathname !== '/' || sessionStorage.getItem('flowpilot_token')) {
         document.documentElement.classList.add('app-route');
         document.querySelector('meta[name="robots"]').content = 'noindex,follow';
       }

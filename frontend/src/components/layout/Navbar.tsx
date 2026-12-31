@@ -9,7 +9,7 @@ export function Navbar() {
   return (
     <header className="app-header">
       <div className="app-nav">
-        <Link to="/" className="site-brand"><Sparkles size={20} /> FlowPilot</Link>
+        <Link to={isAuthenticated ? '/dashboard' : '/'} className="site-brand"><Sparkles size={20} /> FlowPilot</Link>
         {isAuthenticated && (
           <nav aria-label="Workspace" className="workspace-nav">
             <NavLink to="/dashboard"><LayoutDashboard size={16} /> Dashboard</NavLink>

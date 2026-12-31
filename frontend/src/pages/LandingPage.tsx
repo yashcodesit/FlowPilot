@@ -1,8 +1,7 @@
 import { SiteFooter } from '../components/layout/SiteFooter.tsx';
 import { ArrowRight, Check, Clock3, GitBranch, Layers3, Sparkles } from 'lucide-react';
 
-export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
-  const destination = signedIn ? '/dashboard' : '/register';
+export function LandingPage() {
   return (
     <div className="landing">
       <header className="lp-header">
@@ -10,7 +9,7 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
           <a className="lp-brand" href="/" aria-label="FlowPilot home"><span><Sparkles size={20} /></span>FlowPilot</a>
           <div className="lp-navlinks">
             <a href="#how-it-works">How it works</a>
-            <a className="lp-login" href={signedIn ? '/dashboard' : '/login'}>{signedIn ? 'Dashboard' : 'Log in'} <ArrowRight size={15} /></a>
+            <a className="lp-login" href="/login">Log in <ArrowRight size={15} /></a>
           </div>
         </nav>
       </header>
@@ -21,7 +20,7 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
             <h1 id="hero-title">From project brief<br />to <em>clear next steps.</em></h1>
             <p className="lp-lede">Turn your goal into tasks, connect their dependencies, and see what can start today. Review the plan before your team gets to work.</p>
             <div className="lp-actions">
-              <a className="lp-primary" href={destination}>{signedIn ? 'Open dashboard' : 'Create a workflow'} <ArrowRight size={18} /></a>
+              <a className="lp-primary" href="/register">Create a workflow <ArrowRight size={18} /></a>
               <a className="lp-textlink" href="/sample">Try a sample project <ArrowRight size={16} /></a>
             </div>
           </div>

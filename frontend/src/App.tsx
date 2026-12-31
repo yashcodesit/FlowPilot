@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Outlet, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route, Outlet, useLocation } from 'react-router-dom';
 import { LandingPage } from './pages/LandingPage';
 import './pages/landing.css';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -17,8 +17,9 @@ const WorkflowBuilderPage = React.lazy(() => import('./pages/WorkflowBuilderPage
 const WorkflowDetailPage = React.lazy(() => import('./pages/WorkflowDetailPage').then(m => ({ default: m.WorkflowDetailPage })));
 
 const PublicHome = () => {
-  const { isAuthenticated } = useAuth();
-  return <LandingPage signedIn={isAuthenticated} />;
+  const { isAuthenticated, token } = useAuth();
+  // ProtectedRoute handles session restoration and retries while the API wakes up.
+  return isAuthenticated || token ? <Navigate to="/dashboard" replace /> : <LandingPage />;
 };
 
 function RouteMetadata() {

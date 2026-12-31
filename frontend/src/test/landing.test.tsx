@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import App from '../App';
 
-const auth = vi.hoisted(() => ({ isAuthenticated: false, isLoading: false, user: null }));
+const auth = vi.hoisted(() => ({ isAuthenticated: false, isLoading: false, user: null, token: '' }));
+vi.mock('../pages/DashboardPage', () => ({ DashboardPage: () => <h1>My projects</h1> }));
 vi.mock('../context/AuthContext', () => ({
   AuthProvider: ({ children }: { children: ReactNode }) => children,
   useAuth: () => auth,
@@ -11,6 +12,8 @@ vi.mock('../context/AuthContext', () => ({
 
 afterEach(() => {
   auth.isAuthenticated = false;
+  auth.isLoading = false;
+  auth.token = '';
   window.history.replaceState(null, '', '/');
 });
 
@@ -22,11 +25,30 @@ it('opens the public home with registration and login links', () => {
   expect(window.location.pathname).toBe('/');
 });
 
-it('offers signed-in visitors their dashboard from the same public home', () => {
+it('restores the dashboard without showing the landing page during session checks', async () => {
+  auth.token = 'fixture';
+  auth.isLoading = true;
+  const view = render(<App />);
+  expect(screen.queryByText(/clear next steps/i)).toBeNull();
+  expect(window.location.pathname).toBe('/dashboard');
+  auth.isLoading = false;
+  auth.isAuthenticated = true;
+  view.rerender(<App />);
+  expect(await screen.findByText('My projects')).toBeInTheDocument();
+});
+
+it.each(['/', '/privacy', '/dashboard'])('keeps signed-in home navigation on the dashboard from %s', async path => {
+  window.history.replaceState(null, '', path);
   auth.isAuthenticated = true;
   render(<App />);
-  expect(screen.getByRole('link', { name: 'Open dashboard' })).toHaveAttribute('href', '/dashboard');
-  expect(window.location.pathname).toBe('/');
+  if (path === '/') expect(window.location.pathname).toBe('/dashboard');
+  for (const name of ['FlowPilot', 'FlowPilot dashboard']) {
+    const brand = screen.getByRole('link', { name });
+    expect(brand).toHaveAttribute('href', '/dashboard');
+    fireEvent.click(brand);
+    expect(await screen.findByText('My projects')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/dashboard');
+  }
 });
 
 it('still requires login for a direct dashboard visit', () => {
