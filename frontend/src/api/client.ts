@@ -34,7 +34,7 @@ export const apiClient = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 30000, // 30s timeout
+  timeout: 90_000,
 });
 
 // Request interceptor to attach JWT Bearer token
@@ -201,7 +201,9 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<{ detail?: string | Array<{ msg: string }> }>) => {
     // Handle 401 Unauthorized (invalid or expired token)
-    if (error.response?.status === 401) {
+    const credentials = error.config?.headers?.Authorization;
+    if (error.response?.status === 401 && error.config?.url !== '/auth/login' &&
+        (!credentials || credentials === 'Bearer ' + getAuthToken())) {
       setAuthToken(null);
       if (onUnauthorizedCallback) {
         onUnauthorizedCallback();

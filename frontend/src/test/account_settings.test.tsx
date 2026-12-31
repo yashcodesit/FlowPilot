@@ -6,7 +6,7 @@ import { AccountSettings } from '../components/layout/AccountSettings';
 
 const logout = vi.hoisted(() => vi.fn());
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { email: 'test@example.com' }, logout }),
+  useAuth: () => ({ user: { id: 12, email: 'test@example.com' }, logout }),
 }));
 
 function Location() {
@@ -14,6 +14,8 @@ function Location() {
 }
 
 it('cancels safely, handles a rejected password and logs out only after successful deletion', async () => {
+  const key = 'flowpilot:draft:v1:12';
+  localStorage.setItem(key, 'draft');
   const remove = vi.spyOn(authApi, 'deleteAccount')
     .mockRejectedValueOnce(new Error('Incorrect password'))
     .mockResolvedValueOnce(undefined);
@@ -27,9 +29,11 @@ it('cancels safely, handles a rejected password and logs out only after successf
   fireEvent.click(screen.getByText('Permanently delete account'));
   expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect password');
   expect(logout).not.toHaveBeenCalled();
+  expect(localStorage.getItem(key)).toBe('draft');
   fireEvent.change(password, { target: { value: 'correct' } });
   fireEvent.click(screen.getByText('Permanently delete account'));
   expect(await screen.findByText('/')).toBeInTheDocument();
   expect(remove).toHaveBeenLastCalledWith('correct');
   expect(logout).toHaveBeenCalledOnce();
+  expect(localStorage.getItem(key)).toBeNull();
 });

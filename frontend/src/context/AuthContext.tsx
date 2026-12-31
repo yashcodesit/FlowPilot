@@ -8,6 +8,7 @@ interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  sessionError?: boolean;
   login: (credentials: UserLoginRequest) => Promise<void>;
   register: (userData: UserRegisterRequest) => Promise<void>;
   logout: () => void;
@@ -20,8 +21,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [token, setTokenState] = useState<string | null>(getAuthToken());
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [sessionError, setSessionError] = useState(false);
 
   const logout = useCallback(() => {
+    setSessionError(false);
     setAuthToken(null);
     setTokenState(null);
     setUser(null);
@@ -35,16 +38,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
+    setIsLoading(true);
+    setSessionError(false);
     try {
       const currentUser = await authApi.getMe();
-      setUser(currentUser);
+      if (currentToken === getAuthToken()) setUser(currentUser);
     } catch {
-      // Token expired or invalid
-      logout();
+      // The API interceptor clears rejected sessions. Keep the token on network errors.
+      if (currentToken === getAuthToken()) setSessionError(true);
     } finally {
       setIsLoading(false);
     }
-  }, [logout]);
+  }, []);
 
   useEffect(() => {
     // Register 401 handler with the centralized API client
@@ -57,6 +62,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (credentials: UserLoginRequest) => {
     const tokenResp = await authApi.login(credentials);
+    setSessionError(false);
     setAuthToken(tokenResp.access_token);
     setTokenState(tokenResp.access_token);
 
@@ -76,6 +82,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     token,
     isAuthenticated: !!token && !!user,
     isLoading,
+    sessionError,
     login,
     register,
     logout,

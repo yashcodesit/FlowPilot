@@ -28,6 +28,8 @@ export function AccountSettings() {
     setError('');
     try {
       await authApi.deleteAccount(password);
+      try { localStorage.removeItem('flowpilot:draft:v1:' + user?.id); }
+      catch { /* Browser storage is unavailable. The server deletion succeeded. */ }
       logout();
       navigate('/', { replace: true });
     } catch (err) {

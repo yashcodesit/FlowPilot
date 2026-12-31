@@ -34,6 +34,14 @@ describe('Centralized API Client and Error Classification', () => {
     expect(getAuthToken()).toBeNull();
   });
 
+  it('keeps a newer session when an earlier request returns 401', async () => {
+    setAuthToken('new-session');
+    const reject = (apiClient.interceptors.response as any).handlers[0].rejected;
+    await expect(reject({ config: { headers: { Authorization: 'Bearer previous' } },
+      response: { status: 401 } })).rejects.toThrow();
+    expect(getAuthToken()).toBe('new-session');
+  });
+
   it('triggers registered unauthorized callback when receiving 401', async () => {
     const onUnauthorized = vi.fn();
     registerUnauthorizedHandler(onUnauthorized);
