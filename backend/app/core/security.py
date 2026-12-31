@@ -64,4 +64,4 @@ def decode_access_token(token: str) -> dict:
     if JWT_ALGORITHM in {"RS256", "RS384", "RS512"}:
         key = jwt.get_algorithm_by_name(JWT_ALGORITHM).prepare_key(secret_key)
         verification_key = key.public_key() if isinstance(key, RSAPrivateKey) else key
-    return jwt.decode(token, verification_key, algorithms=[JWT_ALGORITHM])
+    return jwt.decode(token, verification_key, algorithms=[JWT_ALGORITHM], options={"require": ["sub", "exp"]})

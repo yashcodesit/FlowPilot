@@ -13,6 +13,12 @@ export function warmAuthService() {
 }
 
 export const authApi = {
+  async requestReset(email: string) {
+    await apiClient.post('/auth/forgot-password', { email }, authRequest);
+  },
+  async resetPassword(token: string, password: string) {
+    await apiClient.post('/auth/reset-password', { token, password }, authRequest);
+  },
   login: async (credentials: UserLoginRequest): Promise<TokenResponse> => {
     const response = await apiClient.post<TokenResponse>('/auth/login', credentials, authRequest);
     return response.data;

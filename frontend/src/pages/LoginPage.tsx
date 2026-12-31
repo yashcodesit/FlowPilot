@@ -1,4 +1,5 @@
 import { warmAuthService } from '../api/auth';
+import { SlowNotice } from '../components/common/SlowNotice';
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Lock, Mail, Sparkles, ArrowRight } from 'lucide-react';
@@ -53,7 +54,7 @@ export const LoginPage: React.FC = () => {
         style={{
           width: '100%',
           maxWidth: '440px',
-          padding: '2.25rem',
+          padding: 'clamp(1rem, 4vw, 2.25rem)',
           backgroundColor: 'var(--bg-glass)',
           boxShadow: 'var(--shadow-lg), 0 0 50px rgba(129, 129, 129, 0.1)',
         }}
@@ -115,7 +116,9 @@ export const LoginPage: React.FC = () => {
           >
             Sign In
           </Button>
+          {isLoading && <SlowNotice />}
         </form>
+        <Link className="recovery-link" to="/forgot-password">Forgot password?</Link>
 
         <div
           style={{

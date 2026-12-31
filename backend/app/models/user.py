@@ -30,6 +30,9 @@ class User(Base):
         String(255),
         nullable=False,
     )
+    session_version: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+    reset_digest: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    reset_expires: Mapped[int | None] = mapped_column(Integer)
 
     is_active: Mapped[bool] = mapped_column(
         Boolean,

@@ -93,7 +93,7 @@ def login(
         )
 
     try:
-        access_token = create_access_token(subject=user.id)
+        access_token = create_access_token(subject=user.id, data={"session_version": user.session_version})
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
