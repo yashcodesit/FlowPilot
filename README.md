@@ -483,7 +483,10 @@ npm run build
 | `NVIDIA_API_KEY` | NVIDIA NIM API key | — |
 | `NVIDIA_MODEL` | Model name | `minimaxai/minimax-m3.1-flash` |
 | `NVIDIA_BASE_URL` | API base URL | `https://integrate.api.nvidia.com/v1` |
-| `CORS_ORIGINS` | Comma-separated allowed origins | `http://localhost:5173` |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated allowed origins | Development localhost only |
+| `FRONTEND_ORIGIN` | Trusted HTTPS frontend origin for reset links, without a trailing slash | — |
+| `RESET_FROM_EMAIL` | Sender address on a domain verified with Resend | — |
+| `RESEND_API_KEY` | Server-only email delivery credential | — |
 | `MAX_REQUEST_BODY_SIZE_BYTES` | Payload size limit | `1048576` (1 MB) |
 
 ### Frontend (`.env`)
@@ -491,4 +494,41 @@ npm run build
 | Variable | Description |
 |---|---|
 | `VITE_API_BASE_URL` | Backend API base URL |
+
+### Release and recovery
+
+Apply the Alembic migrations with the migration role before switching the API to the new build.
+Revision `aa5e818d0ac4` adds completion criteria and `ef8924a01b30` adds password recovery
+and session revocation. Both upgrades preserve existing accounts and tasks. Downgrading
+removes the new columns and their contents. Rotate the JWT signing key if rolling back
+session revocation to avoid accepting previously revoked tokens.
+
+Set the three recovery variables on the backend only. Configure the frontend static host
+to rewrite unmatched paths to `/index.html` so email links open the reset page.
+Test with a mailbox you control. Links expire in 15 minutes and work once. Delivery
+failures log an error type without the recipient, message or link. Monitor these events.
+The public `/sample` page uses the rate-limited `POST /workflows/sample` calculator,
+which makes no AI calls or database writes. The privacy notice is at `/privacy`.
+
+### Encrypted PostgreSQL backups
+
+Use a trusted backup host outside the web service. Install a compatible PostgreSQL
+client and [age](https://github.com/FiloSottile/age). Configure a libpq service
+for the direct Neon endpoint with TLS verification, read access to the complete
+database and a protected password file. Set `PGSERVICE` to the service name,
+`BACKUP_DIRECTORY` to a private existing folder outside this checkout and
+`BACKUP_RECIPIENT` to the public age recipient. Store the private identity separately.
+
+Schedule `python backend/scripts/backup.py` daily on that host, monitor exit status
+and copy successful archives to protected off-host storage with an expiry policy.
+The script streams a [custom-format dump](https://www.postgresql.org/docs/current/app-pgdump.html)
+directly to age. It publishes an archive only after both commands succeed.
+No schedule is enabled by checking out this repository.
+
+For a restore drill, decrypt a copy on an isolated host using the separate identity,
+inspect the archive with `pg_restore --list`, and restore with `--no-owner --no-acl --exit-on-error`
+to an empty disposable database. Verify revision, table counts, dependencies and app
+access with delivery disabled. Record the outcome and securely dispose of test copies.
+Before a real recovery, reconcile account deletions since the backup and invalidate
+old sessions and reset links.
 

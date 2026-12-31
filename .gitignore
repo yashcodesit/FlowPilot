@@ -65,5 +65,8 @@ Thumbs.db
 
 *.sqlite
 *.sqlite3
+*.dump
+*.dump.age
+*.agekey
 
 /WHAT_WE_HAVE_DONE.md
