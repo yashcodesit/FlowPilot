@@ -72,8 +72,9 @@ export const Modal: React.FC<ModalProps> = ({
           }
           if (e.key !== 'Tab') return;
           const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
-            'button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], [tabindex]'
-          )).filter(el => el.tabIndex >= 0 && !el.closest('[hidden]'));
+            'button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], summary, [tabindex]'
+          )).filter(el => el.tabIndex >= 0 && !el.closest('[hidden]') &&
+            (el.tagName === 'SUMMARY' || !el.closest('details:not([open])')));
           const first = controls[0], last = controls[controls.length - 1];
           if (!first || (e.shiftKey ? [first, e.currentTarget].includes(document.activeElement as HTMLElement)
                                    : document.activeElement === last)) {

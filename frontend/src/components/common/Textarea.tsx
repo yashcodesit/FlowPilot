@@ -15,7 +15,8 @@ export const Textarea: React.FC<TextareaProps> = ({
   rows = 4,
   ...props
 }) => {
-  const textareaId = id || props.name || Math.random().toString(36).substring(2, 9);
+  const generated = React.useId();
+  const textareaId = id || props.name || generated;
 
   return (
     <div className="form-group">

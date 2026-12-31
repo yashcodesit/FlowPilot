@@ -23,7 +23,7 @@
 
   /* Brand tones */
   --primary: #e6e6e6;
-  --primary-hover: #686868;
+  --primary-hover: #cdcdcd;
   --primary-glow: rgba(255, 255, 255, 0.12);
   --accent: #bdbdbd;
   --accent-cyan: #909090;
@@ -407,7 +407,20 @@ code, pre {
 .site-brand, .workspace-nav a, .site-footer nav a { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; }
 .site-brand { color: #f5f5f5; font: 700 1.35rem var(--font-display); letter-spacing: -.05em; }
 .workspace-nav, .account-nav, .site-footer nav { display: flex; gap: .5rem; align-items: center; }
-.site-footer nav { gap: 1.5rem; }
+.site-footer nav { gap: .5rem 1.25rem; flex-wrap: wrap; }
+.skip-link { position: fixed; left: 1rem; top: -10rem; z-index: 2000; background: #111; color: white; padding: 1rem; }
+.skip-link:focus { top: 1rem; }
+.narrow { display: grid; gap: 1.2rem; margin: 5vh auto; width: min(100%, 460px); padding: clamp(1rem, 4vw, 2rem); }
+.narrow h1 { font-size: clamp(1.55rem, 5vw, 2.1rem); }
+.narrow a, .recovery-link { text-decoration: underline; text-underline-offset: .25em; }
+.recovery-link { display: inline-block; padding: .8rem 0; }
+.privacy { width: min(100%, 720px); }
+.privacy h2 { font-size: 1.25rem; margin-top: .75rem; }
+.privacy p { line-height: 1.7; }
+.graph-node:focus-visible > rect:first-of-type { stroke: white; stroke-width: 3px; }
+.form-select:focus-visible, .form-input:focus-visible, .form-textarea:focus-visible,
+.app-main button:focus-visible { outline: 2px solid #eee; outline-offset: 3px; }
+.app-main [role="alert"] { color: #eee; }
 .site-footer nav a, .workspace-nav a, .account-email { color: #bebebe; font-size: .875rem; }
 .site-footer nav a:hover { color: white; text-decoration: underline; }
 .workspace-nav a { padding-inline: .875rem; border-radius: var(--radius-sm); }
@@ -422,6 +435,9 @@ code, pre {
   .app-main :is(input, select, textarea) { min-width: 0; max-width: 100%; font-size: 1rem; }
 }
 @media (max-width: 420px) {
+  .account-nav, .workspace-nav { flex-wrap: wrap; }
+  .app-main .plan button, .app-main summary { min-height: 40px; }
+  .app-main .plan button[aria-label*="Zoom"], .app-main button[aria-label="Fit to Screen"] { padding-inline: .45rem; }
   .account-email { display: none; }
   .footer-inner { align-items: flex-start; flex-direction: column; gap: 0; }
 }

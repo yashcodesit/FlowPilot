@@ -183,6 +183,8 @@ export const DashboardPage: React.FC = () => {
 
         {isLoading ? (
           <Loader message="Loading your workflows..." />
+        ) : error && !workflows.length ? (
+          <Button variant="outline" onClick={refresh}>Retry loading projects</Button>
         ) : workflows.length === 0 ? (
           <EmptyState
             icon={<FolderKanban size={40} style={{ color: 'var(--primary)' }} />}

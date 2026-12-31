@@ -1,3 +1,4 @@
+import { SlowNotice } from '../components/common/SlowNotice';
 import { warmAuthService } from '../api/auth';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -62,7 +63,7 @@ export const RegisterPage: React.FC = () => {
         style={{
           width: '100%',
           maxWidth: '440px',
-          padding: '2.25rem',
+          padding: 'clamp(1rem, 4vw, 2.25rem)',
           backgroundColor: 'var(--bg-glass)',
           boxShadow: 'var(--shadow-lg), 0 0 50px rgba(129, 129, 129, 0.1)',
         }}
@@ -136,6 +137,7 @@ export const RegisterPage: React.FC = () => {
           >
             Create Account
           </Button>
+          {isLoading && <SlowNotice />}
         </form>
 
         <div

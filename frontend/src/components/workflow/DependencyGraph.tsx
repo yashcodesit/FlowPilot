@@ -721,6 +721,22 @@ export const DependencyGraph: React.FC<DependencyGraphProps> = ({
               <g
                 key={`node-${node.id}`}
                 className="graph-node"
+                role={onSelectNode ? 'button' : undefined}
+                tabIndex={onSelectNode ? 0 : undefined}
+                aria-label={onSelectNode ? 'Edit ' + node.label : undefined}
+                onKeyDown={event => {
+                  if (onSelectNode && (event.key === 'Enter' || event.key === ' ')) {
+                    event.preventDefault();
+                    onSelectNode(node.id);
+                  }
+                }}
+                onFocus={event => {
+                  const box = containerRef.current;
+                  if (box && event.currentTarget.matches(':focus-visible')) {
+                    setPan({ x: box.clientWidth / 2 - (x + width / 2) * zoom,
+                      y: box.clientHeight / 2 - (y + height / 2) * zoom + 24 });
+                  }
+                }}
                 data-node-id={node.id}
                 data-testid="graph-node"
                 transform={`translate(${x}, ${y})`}

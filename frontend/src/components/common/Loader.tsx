@@ -1,4 +1,5 @@
 import React from 'react';
+import { SlowNotice } from './SlowNotice';
 import { Loader2 } from 'lucide-react';
 
 interface LoaderProps {
@@ -25,6 +26,7 @@ export const Loader: React.FC<LoaderProps> = ({
       }}
     >
       <Loader2 size={size} className="animate-spin" style={{ color: 'var(--primary)' }} />
+      <SlowNotice />
       {message && <p style={{ fontSize: '0.875rem', fontWeight: 500 }}>{message}</p>}
     </div>
   );
