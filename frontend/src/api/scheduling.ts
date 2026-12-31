@@ -3,6 +3,10 @@ import type { WorkflowProposal, WorkflowGenerationResponse } from '../types/prop
 import { CalendarSettings, WorkflowScheduleResponse } from '../types/schedule';
 
 export const schedulingApi = {
+  async sample(proposal: WorkflowProposal, signal?: AbortSignal) {
+    const response = await apiClient.post<WorkflowGenerationResponse>('/workflows/sample', proposal, { signal });
+    return response.data;
+  },
   async preview(proposal: WorkflowProposal, signal?: AbortSignal) {
     const response = await apiClient.post<WorkflowGenerationResponse>('/workflows/proposals/preview', proposal, { signal });
     return response.data;

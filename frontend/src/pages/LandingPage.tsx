@@ -1,5 +1,5 @@
 import { SiteFooter } from '../components/layout/SiteFooter.tsx';
-import { ArrowDown, ArrowRight, Check, Clock3, GitBranch, Layers3, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, Clock3, GitBranch, Layers3, Sparkles } from 'lucide-react';
 
 export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
   const destination = signedIn ? '/dashboard' : '/register';
@@ -22,7 +22,7 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
             <p className="lp-lede">Turn your goal into tasks, connect their dependencies, and see what can start today. Review the plan before your team gets to work.</p>
             <div className="lp-actions">
               <a className="lp-primary" href={destination}>{signedIn ? 'Open dashboard' : 'Create a workflow'} <ArrowRight size={18} /></a>
-              <a className="lp-textlink" href="#example">Explore an example <ArrowDown size={16} /></a>
+              <a className="lp-textlink" href="/sample">Try a sample project <ArrowRight size={16} /></a>
             </div>
           </div>
           <figure id="example" className="lp-example" aria-labelledby="example-title">
@@ -40,7 +40,7 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
               <div className="lp-branches lp-merge" aria-hidden="true"><i /><i /></div>
               <div className="lp-node lp-end"><Layers3 size={15} /><span>Publish site</span><small>1h</small></div>
             </div>
-            <div className="lp-example-foot"><span><Clock3 size={15} /> Earliest finish</span><strong>6 hours</strong></div>
+            <div className="lp-example-foot"><span><Clock3 size={15} /> Estimate for two people</span><strong>6 hours</strong></div>
           </figure>
         </section>
         <section id="how-it-works" className="lp-how" aria-labelledby="how-title">

@@ -115,6 +115,15 @@ def preview_proposal(raw_proposal: WorkflowProposal) -> WorkflowGenerationRespon
     )
 
 
+@router.post("/sample", response_model=WorkflowGenerationResponse)
+@limiter.limit("30/minute")
+def preview_sample(request: Request, proposal: WorkflowProposal):
+    """Stateless guest scheduling. No database or provider access."""
+    if len(proposal.tasks) > 6:
+        raise HTTPException(422, "Sample plans support up to six tasks.")
+    return preview_proposal(proposal)
+
+
 @router.post("/chat", response_model=WorkflowChatResponse)
 @limiter.limit(RATE_LIMIT_GENERATE)
 def chat_about_workflow(
