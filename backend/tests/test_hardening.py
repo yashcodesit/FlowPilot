@@ -195,7 +195,7 @@ def test_password_hash_never_returned(client, sample_user):
     assert "hashed_password" not in data
 
 
-def test_unhandled_exception_does_not_leak_internals():
+def test_unhandled_exception_does_not_leak_internals(caplog):
     """Verify unhandled exceptions return a clean generic 500 error without leaking tracebacks."""
     # Register a temporary crash route on the app to test the unhandled exception handler
     @app.get("/test-unhandled-crash-route")
@@ -208,6 +208,8 @@ def test_unhandled_exception_does_not_leak_internals():
         body = response.json()
         assert body == {"detail": "An internal server error occurred."}
         assert "/var/secrets" not in str(response.content)
+        assert "/var/secrets" not in caplog.text
+        assert "RuntimeError" in caplog.text
 
 
 @pytest.mark.parametrize("operation", ["task", "dependency"])

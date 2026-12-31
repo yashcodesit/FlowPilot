@@ -14,6 +14,7 @@ from app.core.middleware import RequestSizeLimitMiddleware
 from app.core.rate_limiter import limiter, rate_limit_exceeded_handler
 from app.db.session import get_db
 from app.routes.auth import router as auth_router
+from app.routes.recovery import router as recovery_router
 from app.routes.dependencies import router as dependencies_router
 from app.routes.generation import router as generation_router
 from app.routes.scheduling import router as scheduling_router
@@ -42,6 +43,34 @@ app.state.limiter = limiter
 
 # Rate limiting exception handler
 app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
+
+class SafeErrorMiddleware:
+    """Handle failures before the ASGI server can log raw exception details."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        started = False
+
+        async def track(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, track)
+        except Exception as exc:
+            response = await unhandled_exception_handler(Request(scope), exc)
+            if started:
+                raise RuntimeError("Response interrupted.") from None
+            await response(scope, receive, send)
+
+
+app.add_middleware(SafeErrorMiddleware)
 
 # CORS Configuration
 # Uses explicit environment-driven allowlist, never wildcards with credentials
@@ -80,10 +109,10 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 # Global unhandled exception handler to prevent leaking sensitive server internals
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    logger.exception(
+    logger.error(
         "Unhandled internal exception on %s %s: %s",
         request.method,
-        request.url.path,
+        getattr(request.scope.get("route"), "path", "unknown"),
         type(exc).__name__,
     )
     return JSONResponse(
@@ -94,6 +123,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 # Include API routers
 app.include_router(auth_router)
+app.include_router(recovery_router)
 app.include_router(workflows_router)
 app.include_router(tasks_router)
 app.include_router(dependencies_router)
