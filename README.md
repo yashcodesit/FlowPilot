@@ -498,6 +498,14 @@ npm run build
 
 ### Release and recovery
 
+For a Windows checkout inside a synced directory, keep backend credentials outside
+that directory. Store them in `%LOCALAPPDATA%\FlowPilot\backend.env` with access
+limited to your Windows account. Put the absolute path of this checkout's backend
+directory in `%LOCALAPPDATA%\FlowPilot\checkout.txt` (UTF-8). The API and Alembic
+use this file only for the registered checkout. Use the same private environment
+path as the first argument to the scheduled backup script. Keep the checkout
+path up to date if you move the project.
+
 Apply the Alembic migrations with the migration role before switching the API to the new build.
 Revision `aa5e818d0ac4` adds completion criteria and `ef8924a01b30` adds password recovery
 and session revocation. Both upgrades preserve existing accounts and tasks. Downgrading
@@ -546,10 +554,35 @@ both scripts in `%LOCALAPPDATA%\FlowPilot\runner\backend\scripts`. Refresh those
 after reviewing updates. Moving the checkout or changing the Python or PostgreSQL
 installation can break the task. Local copies alone cannot protect against device loss.
 
+An optional second argument to `daily_backup.py` is a dedicated OneDrive backup
+folder. Only verified age archives are copied. The script compares the files
+before expiring copies older than 14 days. Verify cloud sync separately and keep
+another copy of the decryption identity offline, away from the archives.
+
 For a restore drill, decrypt a copy on an isolated host using the separate identity,
 inspect the archive with `pg_restore --list`, and restore with `--no-owner --no-acl --exit-on-error`
 to an empty disposable database. Verify revision, table counts, dependencies and app
 access with delivery disabled. Record the outcome and securely dispose of test copies.
 Before a real recovery, reconcile account deletions since the backup and invalidate
 old sessions and reset links.
+
+If stock PostgreSQL rejects Neon's `pg_attver` column setting, restore into a fresh
+isolated database in three parts. Use `pg_restore --no-owner --no-acl` each time.
+Render `--section=pre-data -f -` to SQL and pipe through
+`python backend/scripts/portable_schema.py` into `psql -X -v ON_ERROR_STOP=1 -1 -f -`.
+Restore `--section=data` directly with pg_restore to that same database. Repeat
+the schema pipeline with `--section=post-data`. Decrypt a fresh stream for each
+part, check every process exit code and discard the drill database on failure.
+Never pipe row data through the schema filter.
+
+### Production monitoring
+
+The public repository runs **FlowPilot production checks** hourly and on manual
+dispatch. It checks the site, reset page, API health, browser origin and a
+stateless 43-hour schedule. It sends no email. Review failures in GitHub Actions
+and check the backend's Render logs. The `recent_failure` flag indicates an HTTP
+5xx, unhandled exception or reset delivery error in the last two hours on the
+current process. It resets when that process restarts. The scheduled check cannot
+detect every short outage or verify actual delivery. Review the restricted
+Brevo key monthly and rotate before its expiry or 90 days of inactivity.
 
