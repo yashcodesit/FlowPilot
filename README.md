@@ -530,6 +530,22 @@ The script streams a [custom-format dump](https://www.postgresql.org/docs/curren
 directly to age. It publishes an archive only after both commands succeed.
 No schedule is enabled by checking out this repository.
 
+The Windows alternative is `python backend/scripts/daily_backup.py backend/.env`.
+Use the backend virtual environment with age, age-keygen, pg_dump and pg_restore on PATH.
+It reads only `MIGRATION_DATABASE_URL` for a read-only dump over verified TLS. Under
+`%LOCALAPPDATA%\FlowPilot`, restrict access to your Windows account, create a dedicated
+`Backups` folder and generate `Keys\backup.agekey` with age-keygen. Keep a separate
+offline copy of the key. This mode decrypts and reads the archive with pg_restore
+without connecting to a restore target. Only after success does it expire timestamped
+FlowPilot archives older than 14 days. This check does not replace a restore drill.
+
+In Windows Task Scheduler check **FlowPilot Daily Backup** for a last result of 0
+and a recent archive. The local task runs at 09:00 while signed in, catches up on missed
+runs and retries failures three times at 15-minute intervals. It uses private copies of
+both scripts in `%LOCALAPPDATA%\FlowPilot\runner\backend\scripts`. Refresh those copies
+after reviewing updates. Moving the checkout or changing the Python or PostgreSQL
+installation can break the task. Local copies alone cannot protect against device loss.
+
 For a restore drill, decrypt a copy on an isolated host using the separate identity,
 inspect the archive with `pg_restore --list`, and restore with `--no-owner --no-acl --exit-on-error`
 to an empty disposable database. Verify revision, table counts, dependencies and app

@@ -1,23 +1,53 @@
 """Stream a PostgreSQL custom archive into age. No plaintext archive on disk."""
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import subprocess
 import tempfile
 
 
-def backup(directory: Path, recipient: str) -> Path:
-    if not os.getenv("PGSERVICE") or not recipient.startswith("age1"):
+def verify(archive: Path, identity: Path):
+    # Read the entire archive, including table data, without connecting to a database.
+    with subprocess.Popen(
+        ["age", "-d", "-i", str(identity), str(archive)],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    ) as decrypted:
+        try:
+            result = subprocess.run(
+                ["pg_restore", "--file=-"], stdin=decrypted.stdout,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+            )
+        finally:
+            decrypted.stdout.close()
+        if decrypted.wait() or result.returncode:
+            raise RuntimeError("Archive verification failed")
+
+
+def expire(directory: Path, now: datetime):
+    for path in directory.glob("flowpilot-*.dump.age"):
+        try:
+            created = datetime.strptime(path.name, "flowpilot-%Y%m%dT%H%M%S%fZ.dump.age")
+        except ValueError:
+            continue
+        if created.replace(tzinfo=timezone.utc) < now - timedelta(days=14) and not path.is_symlink():
+            path.unlink()
+
+
+def backup(directory: Path, recipient: str, *, identity: Path | None = None,
+           connection: dict[str, str] | None = None) -> Path:
+    if not (connection or os.getenv("PGSERVICE")) or not recipient.startswith("age1"):
         raise ValueError("Configure PGSERVICE and BACKUP_RECIPIENT.")
     directory = directory.resolve(strict=True)
     if directory.is_relative_to(Path(__file__).resolve().parents[2]):
         raise ValueError("Choose a backup directory outside the repository.")
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    now = datetime.now(timezone.utc)
+    stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
     target = directory / f"flowpilot-{stamp}.dump.age"
     with tempfile.TemporaryDirectory(dir=directory) as staging:
         partial = Path(staging) / "archive"
         with partial.open("xb") as output, subprocess.Popen(
             ["pg_dump", "--format=custom", "--no-password"],
+            env={**os.environ, **(connection or {})},
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         ) as dump:
             try:
@@ -29,7 +59,11 @@ def backup(directory: Path, recipient: str) -> Path:
                 dump.stdout.close()
             if dump.wait() or encrypted.returncode or not output.tell():
                 raise RuntimeError("Backup failed")
+        if identity:
+            verify(partial, identity)
         partial.rename(target)
+    if identity:
+        expire(directory, now)
     return target
 
 
