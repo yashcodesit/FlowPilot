@@ -56,7 +56,7 @@ def send_link(email: str, link: str):
     response.raise_for_status()
 
 
-def deliver_reset(bind, email: str, origin: str):
+def deliver_reset(bind, email: str, origin: str, state):
     # Separate session so account lookup and mail delivery run after the generic response.
     try:
         with Session(bind) as db:
@@ -70,6 +70,7 @@ def deliver_reset(bind, email: str, origin: str):
             db.commit()
         send_link(email, f"{origin}/reset-password#{token}")
     except Exception as exc:
+        state.last_failure = time.monotonic()
         logger.error("Password reset delivery failed (%s)", type(exc).__name__)
 
 
@@ -85,7 +86,7 @@ def forgot_password(request: Request, payload: RecoveryRequest, background: Back
             raise RuntimeError
     except RuntimeError:
         raise HTTPException(503, "Password recovery is unavailable.") from None
-    background.add_task(deliver_reset, db.get_bind(), payload.email.lower(), origin)
+    background.add_task(deliver_reset, db.get_bind(), payload.email.lower(), origin, request.app.state)
     return {"message": "If the account is active, a reset link will arrive shortly."}
 
 

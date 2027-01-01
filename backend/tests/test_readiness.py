@@ -12,6 +12,24 @@ from app.models.workflow import Workflow
 from app.routes import recovery
 
 
+def test_failed_delivery_sets_temporary_health_signal(unauthenticated_client, links, sample_user, monkeypatch):
+    from app.main import app
+    import time
+
+    monkeypatch.setattr(app.state, "last_failure", None, raising=False)
+    def unavailable(*args):
+        raise RuntimeError("private details")
+
+    monkeypatch.setattr(recovery, "send_link", unavailable)
+    client = unauthenticated_client
+    assert client.post("/auth/forgot-password", json={"email": sample_user.email}).status_code == 202
+    result = client.get("/health")
+    assert result.json()["recent_failure"] is True
+    assert "private details" not in result.text
+    app.state.last_failure = time.monotonic() - 7201
+    assert client.get("/health").json()["recent_failure"] is False
+
+
 @pytest.mark.parametrize("provider", ["BREVO_API_KEY", "RESEND_API_KEY"])
 def test_reset_provider(monkeypatch, unauthenticated_client, sample_user, provider):
     monkeypatch.setenv("FRONTEND_ORIGIN", "https://app.example.com")

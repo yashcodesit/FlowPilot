@@ -1,4 +1,5 @@
 import logging
+import time
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -59,11 +60,14 @@ class SafeErrorMiddleware:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
+                if message["status"] >= 500:
+                    scope["app"].state.last_failure = time.monotonic()
             await send(message)
 
         try:
             await self.app(scope, receive, track)
         except Exception as exc:
+            scope["app"].state.last_failure = time.monotonic()
             response = await unhandled_exception_handler(Request(scope), exc)
             if started:
                 raise RuntimeError("Response interrupted.") from None
@@ -141,9 +145,11 @@ def root():
 
 @app.get("/health")
 def health_check():
+    failure = getattr(app.state, "last_failure", None)
     return {
         "status": "healthy",
         "service": "FlowPilot API",
+        "recent_failure": failure is not None and time.monotonic() - failure < 7200,
     }
 
 
