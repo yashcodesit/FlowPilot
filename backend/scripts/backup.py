@@ -1,5 +1,8 @@
 """Stream a PostgreSQL custom archive into age. No plaintext archive on disk."""
 import os
+import filecmp
+import re
+import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import subprocess
@@ -31,6 +34,24 @@ def expire(directory: Path, now: datetime):
             continue
         if created.replace(tzinfo=timezone.utc) < now - timedelta(days=14) and not path.is_symlink():
             path.unlink()
+
+
+def replicate(archive: Path, directory: Path):
+    """Copy only a verified age archive. Never copy credentials or the private identity."""
+    if archive.is_symlink() or not re.fullmatch(r"flowpilot-\d{8}T\d{12}Z\.dump\.age", archive.name):
+        raise ValueError("Unexpected backup filename")
+    with archive.open("rb") as source:
+        if source.readline(32) != b"age-encryption.org/v1\n":
+            raise ValueError("Expected an age archive")
+    directory.mkdir(exist_ok=True)
+    target = directory / archive.name
+    with tempfile.TemporaryDirectory(dir=directory) as staging:
+        partial = Path(staging) / archive.name
+        shutil.copyfile(archive, partial)
+        if not filecmp.cmp(archive, partial, shallow=False):
+            raise RuntimeError("Backup copy failed")
+        partial.replace(target)
+    expire(directory, datetime.now(timezone.utc))
 
 
 def backup(directory: Path, recipient: str, *, identity: Path | None = None,

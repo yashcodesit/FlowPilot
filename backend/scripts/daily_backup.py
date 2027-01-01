@@ -9,7 +9,7 @@ import certifi
 from dotenv import dotenv_values
 from sqlalchemy.engine import make_url
 
-from backup import backup
+from backup import backup, replicate
 
 
 def connection_settings(path: Path) -> dict[str, str]:
@@ -37,6 +37,8 @@ if __name__ == "__main__":
         ).strip()
         archive = backup(home / "Backups", recipient, identity=identity,
                          connection=connection_settings(Path(sys.argv[1])))
+        if len(sys.argv) > 2:
+            replicate(archive, Path(sys.argv[2]))
         print("Verified encrypted archive", archive.name)
     except Exception as exc:
         raise SystemExit(f"Daily backup failed ({type(exc).__name__})") from None

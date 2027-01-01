@@ -1,8 +1,37 @@
+from io import BytesIO
 from unittest.mock import MagicMock
 
 import pytest
 
 from scripts import backup
+from scripts.portable_schema import filter_schema
+
+
+def test_portable_schema_removes_only_neon_attribute_statements():
+    sql = b"ALTER TABLE ONLY public.tasks ALTER COLUMN id SET (pg_attver=28928160);"
+    keep = b"ALTER TABLE ONLY public.tasks ALTER COLUMN id SET NOT NULL;\n-- " + sql
+    output = BytesIO()
+    filter_schema(BytesIO(sql + b"\r\n" + keep), output)
+    assert output.getvalue() == keep
+
+
+def test_replication_excludes_keys_and_keeps_old_copies_until_verified(tmp_path):
+    destination = tmp_path / "cloud"
+    destination.mkdir()
+    old = destination / "flowpilot-20200101T090000000000Z.dump.age"
+    old.touch()
+    key = tmp_path / "backup.agekey"
+    key.touch()
+    archive = tmp_path / "flowpilot-20990101T090000000000Z.dump.age"
+    archive.write_bytes(b"plain")
+    for source in (key, archive):
+        with pytest.raises(ValueError):
+            backup.replicate(source, destination)
+    assert list(destination.iterdir()) == [old]
+    archive.write_bytes(b"age-encryption.org/v1\nfixture")
+    backup.replicate(archive, destination)
+    assert list(destination.iterdir()) == [destination / archive.name]
+    assert (destination / archive.name).read_bytes() == archive.read_bytes()
 
 
 @pytest.mark.parametrize("dump_status,age_status", [(0, 0), (1, 0), (0, 1)])
