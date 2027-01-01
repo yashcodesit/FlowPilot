@@ -485,8 +485,9 @@ npm run build
 | `NVIDIA_BASE_URL` | API base URL | `https://integrate.api.nvidia.com/v1` |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated allowed origins | Development localhost only |
 | `FRONTEND_ORIGIN` | Trusted HTTPS frontend origin for reset links, without a trailing slash | — |
-| `RESET_FROM_EMAIL` | Sender address on a domain verified with Resend | — |
-| `RESEND_API_KEY` | Server-only email delivery credential | — |
+| `RESET_FROM_EMAIL` | Verified sender email address without a display name | — |
+| `BREVO_API_KEY` | Server-only Brevo transactional email API key | — |
+| `RESEND_API_KEY` | Alternative for a verified Resend domain when Brevo is unset | — |
 | `MAX_REQUEST_BODY_SIZE_BYTES` | Payload size limit | `1048576` (1 MB) |
 
 ### Frontend (`.env`)
@@ -503,7 +504,11 @@ and session revocation. Both upgrades preserve existing accounts and tasks. Down
 removes the new columns and their contents. Rotate the JWT signing key if rolling back
 session revocation to avoid accepting previously revoked tokens.
 
-Set the three recovery variables on the backend only. Configure the frontend static host
+For Brevo, verify a sender in [Senders](https://app.brevo.com/senders), enable transactional
+email and create an API key. In Render's backend Environment set `BREVO_API_KEY`,
+`RESET_FROM_EMAIL` (the verified address) and `FRONTEND_ORIGIN` (the HTTPS website
+origin without a trailing slash). Save and redeploy. Keep keys out of frontend builds.
+Disable email click tracking for reset links. Configure the frontend static host
 to rewrite unmatched paths to `/index.html` so email links open the reset page.
 Test with a mailbox you control. Links expire in 15 minutes and work once. Delivery
 failures log an error type without the recipient, message or link. Monitor these events.

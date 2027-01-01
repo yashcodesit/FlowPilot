@@ -9,7 +9,7 @@ export function PrivacyPage() {
     <h2>Browser storage</h2>
     <p>This tab stores a session token. Drafts stay in this browser between visits, including after sign-out. Anyone who can inspect browser storage on a shared device could read them. Clear site data to remove local copies.</p>
     <h2>Recovery and diagnostics</h2>
-    <p>When you request a password reset, the email delivery service Resend processes your address and a temporary reset link. The app stores a digest of the token. Server logs can include network addresses, routes, response codes and error types.</p>
+    <p>When you request a password reset, our email provider (Brevo or Resend) processes your address and a temporary reset link. The app stores a digest of the token. Server logs can include network addresses, routes, response codes and error types.</p>
     <h2>Deleting your data</h2>
     <p>Sign in, open Account and confirm your password to delete your account and projects. This also clears your draft in the current browser when storage is accessible. Clear site data on other devices separately. Existing backup copies may remain until they expire.</p>
     <Link to="/">Back to FlowPilot</Link>

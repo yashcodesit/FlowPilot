@@ -1,6 +1,7 @@
 from importlib import import_module
 
 import pytest
+import httpx
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import create_engine, select
@@ -9,6 +10,38 @@ from app.core.rate_limiter import limiter
 from app.core.security import create_access_token
 from app.models.workflow import Workflow
 from app.routes import recovery
+
+
+@pytest.mark.parametrize("provider", ["BREVO_API_KEY", "RESEND_API_KEY"])
+def test_reset_provider(monkeypatch, unauthenticated_client, sample_user, provider):
+    monkeypatch.setenv("FRONTEND_ORIGIN", "https://app.example.com")
+    monkeypatch.setenv("RESET_FROM_EMAIL", "sender@example.com")
+    monkeypatch.delenv("BREVO_API_KEY", raising=False)
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append((url, kwargs["headers"], kwargs["json"]))
+        return httpx.Response(201, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(recovery.httpx, "post", post)
+    body = {"email": sample_user.email}
+    assert unauthenticated_client.post("/auth/forgot-password", json=body).status_code == 503
+    monkeypatch.setenv(provider, "fixture")
+    assert unauthenticated_client.post("/auth/forgot-password", json=body).status_code == 202
+    [(url, headers, payload)] = calls
+    if provider == "BREVO_API_KEY":
+        assert url == "https://api.brevo.com/v3/smtp/email"
+        assert headers == {"api-key": "fixture"}
+        assert payload["sender"]["email"] == "sender@example.com"
+        assert payload["to"] == [body]
+        message = payload["textContent"]
+    else:
+        assert url == "https://api.resend.com/emails"
+        assert headers == {"Authorization": "Bearer fixture"}
+        assert payload["to"] == [sample_user.email]
+        message = payload["text"]
+    assert "https://app.example.com/reset-password#" in message
 
 
 @pytest.fixture

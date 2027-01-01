@@ -34,15 +34,25 @@ def digest(token: str) -> str:
 
 
 def send_link(email: str, link: str):
-    response = httpx.post(
-        "https://api.resend.com/emails",
-        headers={"Authorization": "Bearer " + os.environ["RESEND_API_KEY"]},
-        json={"from": os.environ["RESET_FROM_EMAIL"], "to": [email],
-              "subject": "Reset your FlowPilot password",
-              "text": f"Use this link within 15 minutes to choose a new password.\n\n{link}\n\n"
-                      "If you did not request a reset, ignore this message."},
-        timeout=12,
-    )
+    sender = os.environ["RESET_FROM_EMAIL"].strip()
+    subject = "Reset your FlowPilot password"
+    text = (f"Use this link within 15 minutes to choose a new password.\n\n{link}\n\n"
+            "If you did not request a reset, ignore this message.")
+    if key := os.getenv("BREVO_API_KEY", "").strip():
+        response = httpx.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": key},
+            json={"sender": {"name": "FlowPilot", "email": sender}, "to": [{"email": email}],
+                  "subject": subject, "textContent": text},
+            timeout=12,
+        )
+    else:
+        response = httpx.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": "Bearer " + os.environ["RESEND_API_KEY"].strip()},
+            json={"from": sender, "to": [email], "subject": subject, "text": text},
+            timeout=12,
+        )
     response.raise_for_status()
 
 
@@ -70,8 +80,8 @@ def forgot_password(request: Request, payload: RecoveryRequest, background: Back
     origin = os.getenv("FRONTEND_ORIGIN", "").strip()
     try:
         validate_http_url(origin, "FRONTEND_ORIGIN", origin=True)
-        if not origin.startswith("https://") or not all(os.getenv(k, "").strip() for k in
-                                                        ("RESEND_API_KEY", "RESET_FROM_EMAIL")):
+        configured = any(os.getenv(k, "").strip() for k in ("BREVO_API_KEY", "RESEND_API_KEY"))
+        if not origin.startswith("https://") or not os.getenv("RESET_FROM_EMAIL", "").strip() or not configured:
             raise RuntimeError
     except RuntimeError:
         raise HTTPException(503, "Password recovery is unavailable.") from None
