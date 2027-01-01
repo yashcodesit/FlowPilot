@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { DashboardPage } from '../pages/DashboardPage';
 import { workflowsApi } from '../api/workflows';
@@ -36,6 +36,25 @@ describe('DashboardPage Component', () => {
     expect(screen.getByText('Overdue · 1')).toBeInTheDocument();
     expect(screen.getByText('Book room').closest('a')).toHaveAttribute('href', '/workflows/57');
     expect(screen.getByText('Proofread').closest('a')).toHaveAttribute('href', '/workflows/12');
+  });
+
+  it('updates at local midnight and on returning from sleep without duplicate requests', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2027, 0, 1, 23, 59, 59));
+      vi.mocked(workflowsApi.summary).mockResolvedValue({ total: 0, items: [] });
+      const page = render(<BrowserRouter><DashboardPage /></BrowserRouter>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      vi.setSystemTime(new Date(2027, 0, 4, 9));
+      await act(async () => { fireEvent.focus(window); });
+      await act(async () => { fireEvent(document, new Event('visibilitychange')); });
+      page.unmount();
+      await vi.advanceTimersByTimeAsync(86400000);
+      expect(vi.mocked(workflowsApi.daily).mock.calls.map(([day]) => day))
+        .toEqual(['2027-01-01', '2027-01-02', '2027-01-04']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders loading indicator initially', () => {

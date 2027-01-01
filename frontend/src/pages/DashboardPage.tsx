@@ -27,6 +27,7 @@ export const DashboardPage: React.FC = () => {
   const [total, setTotal] = useState(0);
   const [revision, setRevision] = useState(0);
   const [daily, setDaily] = useState<DailyPlan | null>();
+  const [day, setDay] = useState(localDate);
   const refresh = () => setRevision(value => value + 1);
 
   // Delete workflow confirmation state
@@ -34,14 +35,33 @@ export const DashboardPage: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
+    let timer: number;
+    function checkDay() {
+      window.clearTimeout(timer);
+      const now = new Date();
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      setDay(localDate());
+      timer = window.setTimeout(checkDay, midnight.getTime() - now.getTime());
+    }
+    checkDay();
+    window.addEventListener('focus', checkDay);
+    document.addEventListener('visibilitychange', checkDay);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', checkDay);
+      document.removeEventListener('visibilitychange', checkDay);
+    };
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
-    workflowsApi.daily(localDate(), controller.signal).then(plan => {
+    workflowsApi.daily(day, controller.signal).then(plan => {
       if (!controller.signal.aborted) setDaily(plan);
     }).catch(() => {
       if (!controller.signal.aborted) setDaily(null);
     });
     return () => controller.abort();
-  }, [revision]);
+  }, [day, revision]);
 
   useEffect(() => {
     const controller = new AbortController();
