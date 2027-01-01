@@ -7,15 +7,12 @@ import re
 import time
 from typing import Any
 
-from dotenv import load_dotenv
 import httpx
 from pydantic import ValidationError
 
 from app.core.config import validate_provider_url
 from app.schemas.generation import ProviderPlan, WorkflowChatRequest, WorkflowGenerateRequest, WorkflowProposal
 from app.services.proposal_validator import ProposalValidationError, validate_proposal
-
-load_dotenv()
 
 logger = logging.getLogger(__name__)
 

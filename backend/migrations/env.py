@@ -2,7 +2,7 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
-from dotenv import load_dotenv
+from app.core.environment import load_environment
 from sqlalchemy import engine_from_config, pool
 
 from app.db.base import Base
@@ -19,7 +19,7 @@ target_metadata = Base.metadata
 def run_migrations_offline() -> None:
     """Run migrations without creating a database connection."""
 
-    load_dotenv()
+    load_environment()
     database_url = os.getenv("MIGRATION_DATABASE_URL")
 
     if not database_url:
@@ -39,7 +39,7 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     """Run migrations using a live database connection."""
 
-    load_dotenv()
+    load_environment()
     database_url = os.getenv("MIGRATION_DATABASE_URL")
 
     if not database_url:

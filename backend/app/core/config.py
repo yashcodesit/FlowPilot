@@ -2,9 +2,9 @@ import os
 import re
 from ipaddress import IPv4Address
 from urllib.parse import urlsplit
-from dotenv import load_dotenv
+from app.core.environment import load_environment
 
-load_dotenv()
+load_environment()
 
 # Environment
 ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development").lower()

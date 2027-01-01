@@ -1,10 +1,10 @@
 import os
 
-from dotenv import load_dotenv
+from app.core.environment import load_environment
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-load_dotenv()
+load_environment()
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 
